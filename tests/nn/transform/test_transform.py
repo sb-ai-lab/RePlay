@@ -22,31 +22,6 @@ from replay.nn.transform import (
 )
 
 
-def test_tensor_op_transform_unary():
-    batch = {"mask": torch.tensor([True, False])}
-
-    transformed_batch = TensorOpTransform(torch.logical_not, "mask")(batch)
-
-    torch.testing.assert_close(transformed_batch["mask"], torch.tensor([False, True]))
-    torch.testing.assert_close(batch["mask"], torch.tensor([True, False]))
-
-
-def test_tensor_op_transform_binary():
-    batch = {
-        "left": torch.tensor([True, True, False]),
-        "right": torch.tensor([True, False, False]),
-    }
-
-    transformed_batch = TensorOpTransform(torch.logical_and, "left", "right", out="both")(batch)
-
-    torch.testing.assert_close(transformed_batch["both"], torch.tensor([True, False, False]))
-
-
-def test_tensor_op_transform_requires_input():
-    with pytest.raises(ValueError, match="At least one input tensor"):
-        TensorOpTransform(torch.logical_not)
-
-
 @pytest.mark.parametrize(
     "random_batch",
     [
@@ -553,3 +528,36 @@ def test_adaptive_trim_transform_immutability(random_batch_with_fixed_padding_le
     assert id(random_batch_with_fixed_padding_len) == input_batch_id
     assert set(random_batch_with_fixed_padding_len.keys()) == input_batch_keys
     assert random_batch_with_fixed_padding_len.items() == input_batch_items
+
+
+def test_tensor_op_transform_unary(random_batch):
+    source_mask = random_batch["item_id_mask"].clone()
+
+    transformed_batch = TensorOpTransform(torch.logical_not, "item_id_mask")(random_batch)
+
+    torch.testing.assert_close(transformed_batch["item_id_mask"], torch.logical_not(source_mask))
+    torch.testing.assert_close(random_batch["item_id_mask"], source_mask)
+
+
+def test_tensor_op_transform_binary(random_batch):
+    expected_mask = torch.logical_and(random_batch["item_id_mask"], random_batch["cat_feature_mask"])
+
+    transformed_batch = TensorOpTransform(
+        torch.logical_and,
+        "item_id_mask",
+        "cat_feature_mask",
+        out="combined_mask",
+    )(random_batch)
+
+    torch.testing.assert_close(transformed_batch["combined_mask"], expected_mask)
+    assert "combined_mask" not in random_batch
+
+
+def test_tensor_op_transform_rejects_non_callable():
+    with pytest.raises(TypeError, match=r"The function parameter must be callable\."):
+        TensorOpTransform(None, "mask")
+
+
+def test_tensor_op_transform_requires_input():
+    with pytest.raises(ValueError, match=r"At least one input tensor must be specified\."):
+        TensorOpTransform(torch.logical_not)
