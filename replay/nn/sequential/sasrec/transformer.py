@@ -1,5 +1,5 @@
 import contextlib
-from typing import Literal
+from typing import Literal, Protocol
 
 import torch
 
@@ -7,7 +7,27 @@ from replay.data.nn import TensorMap
 from replay.nn.ffn import PointWiseFeedForward
 
 
-class SasRecTransformerLayer(torch.nn.Module):
+class QueryEncoderProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+        padding_mask: torch.BoolTensor,
+        attention_mask: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+        padding_mask: torch.BoolTensor,
+        attention_mask: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
+
+
+class SasRecTransformerLayer(torch.nn.Module, QueryEncoderProto):
     """
     SasRec vanilla layer.
     The layer consists of Multi-Head Attention followed by a Point-Wise Feed-Forward Network.
@@ -65,7 +85,7 @@ class SasRecTransformerLayer(torch.nn.Module):
             [torch.nn.LayerNorm(embedding_dim, eps=1e-8) for _ in range(num_blocks)]
         )
 
-    def reset_parameters(self):
+    def reset_parameters(self) -> None:
         for i in range(self.num_blocks):
             self.attention_layernorms[i].reset_parameters()
             self.forward_layernorms[i].reset_parameters()
@@ -80,7 +100,7 @@ class SasRecTransformerLayer(torch.nn.Module):
         feature_tensors: TensorMap,  # noqa: ARG002
         input_embeddings: torch.Tensor,
         padding_mask: torch.BoolTensor,
-        attention_mask: torch.FloatTensor,
+        attention_mask: torch.Tensor,
     ) -> torch.Tensor:
         """
         :param input_embeddings: Input tensor of shape ``(batch_size, sequence_length, embedding_dim)``.

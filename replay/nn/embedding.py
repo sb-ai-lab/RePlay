@@ -7,10 +7,40 @@ import torch
 from replay.data.nn.schema import TensorFeatureInfo, TensorMap, TensorSchema
 
 
+class SequenceEmbedderProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        feature_names: Sequence[str] | None = None,
+    ) -> TensorMap: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        feature_names: Sequence[str] | None = None,
+    ) -> TensorMap: ...
+
+    def reset_parameters(self) -> None: ...
+
+
+class SasRecEmbedderProto(SequenceEmbedderProto, Protocol):
+    def get_item_weights(
+        self,
+        indices: torch.LongTensor | None,
+    ) -> torch.Tensor: ...
+
+
+class TwoTowerEmbedderProto(SequenceEmbedderProto, Protocol):
+    @property
+    def feature_names(self) -> Sequence[str]: ...
+
+
 class EmbeddingProto(Protocol):
     """Class-protocol for creating embedding of an input feature"""
 
-    def forward(self, *args) -> torch.Tensor: ...
+    def __call__(self, *args: torch.Tensor) -> torch.Tensor: ...
+
+    def forward(self, *args: torch.Tensor) -> torch.Tensor: ...
 
     @property
     def embedding_dim(self) -> int: ...
@@ -18,7 +48,7 @@ class EmbeddingProto(Protocol):
     def reset_parameters(self) -> None: ...
 
 
-class SequenceEmbedding(torch.nn.Module):
+class SequenceEmbedding(torch.nn.Module, SasRecEmbedderProto, TwoTowerEmbedderProto):
     """
     The embedding generation class for all types of features given into the sequential models.
 
@@ -67,7 +97,7 @@ class SequenceEmbedding(torch.nn.Module):
             else:
                 feature_embedders[feature_name] = NumericalEmbedding(tensor_info)
 
-        self.feature_names = list(feature_embedders.keys())
+        self._feature_names = list(feature_embedders.keys())
         if not feature_embedders:
             msg = "Expected to have at least one feature name to generate embedding."
             raise ValueError(msg)
@@ -75,6 +105,10 @@ class SequenceEmbedding(torch.nn.Module):
             feature_embedders
         )
         self._item_feature_name = schema.item_id_feature_name
+
+    @property
+    def feature_names(self) -> list[str]:
+        return self._feature_names
 
     def reset_parameters(self) -> None:
         for feature_embedder in self.feature_embedders.values():
@@ -118,7 +152,7 @@ class SequenceEmbedding(torch.nn.Module):
         return self.feature_embedders[self._item_feature_name](indices)
 
 
-class CategoricalEmbedding(torch.nn.Module):
+class CategoricalEmbedding(torch.nn.Module, EmbeddingProto):
     """
     The embedding generation class for categorical features.
     It supports working with single features for each event in a sequence,
@@ -237,7 +271,7 @@ class CategoricalEmbedding(torch.nn.Module):
         return embeddings
 
 
-class NumericalEmbedding(torch.nn.Module):
+class NumericalEmbedding(torch.nn.Module, EmbeddingProto):
     """
     The embedding generation class for numerical features.
     It supports working with single features for each event in a sequence,
@@ -287,7 +321,7 @@ class NumericalEmbedding(torch.nn.Module):
         return self._embedding_dim
 
 
-class IdentityEmbedding(torch.nn.Module):
+class IdentityEmbedding(torch.nn.Module, EmbeddingProto):
     """
     The class that doesn't apply any transformations and returns input features as is in forward pass.
     """

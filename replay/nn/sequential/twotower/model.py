@@ -1,53 +1,21 @@
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
+from replay.nn.embedding import TwoTowerEmbedderProto as EmbedderProto
+from replay.nn.ffn import ItemEncoderProto
 from replay.nn.head import EmbeddingTyingHead
 from replay.nn.loss import LossProto
 from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.output import InferenceOutput, TrainOutput
+from replay.nn.sequential.sasrec.transformer import QueryEncoderProto
 from replay.nn.utils import warning_is_not_none
 
 from .reader import FeaturesReaderProtocol
-
-
-class EmbedderProto(Protocol):
-    @property
-    def feature_names(self) -> Sequence[str]: ...
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        feature_names: Sequence[str] | None = None,
-    ) -> TensorMap: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class QueryEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-        padding_mask: torch.BoolTensor,
-        attention_mask: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class ItemEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
 
 
 class QueryTower(torch.nn.Module):
@@ -188,7 +156,7 @@ class ItemTower(torch.nn.Module):
         missing_keys: list[str],
         unexpected_keys: list[str],
         error_msgs: list[str],
-    ):
+    ) -> None:
         cache_key = f"{prefix}cache"
         cache = state_dict.pop(cache_key, None)
         super()._load_from_state_dict(
@@ -246,7 +214,7 @@ class ItemTower(torch.nn.Module):
         embedder: EmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
-        **kwargs,
+        **kwargs: Any,
     ) -> "ItemTower":
         """
         Restore :class:`ItemTower` from checkpoint state dictionary.
@@ -333,7 +301,7 @@ class ItemTower(torch.nn.Module):
     def forward(
         self,
         candidates_to_score: torch.LongTensor | None = None,
-    ):
+    ) -> torch.Tensor:
         """
         :param candidates_to_score: IDs of items used for obtaining item embeddings from the item tower.
             If it is set to ``None``, all item embeddings from the item tower will be returned.
@@ -453,6 +421,12 @@ class TwoTowerBody(torch.nn.Module):
 
 
 class ContextMergerProto(Protocol):
+    def __call__(
+        self,
+        model_hidden_state: torch.Tensor,
+        feature_tensors: TensorMap,
+    ) -> torch.Tensor: ...
+
     def forward(
         self,
         model_hidden_state: torch.Tensor,
@@ -577,7 +551,7 @@ class TwoTower(torch.nn.Module):
         max_sequence_length: int = 50,
         dropout: float = 0.3,
         excluded_features: list[str] | None = None,
-        categorical_list_feature_aggregation_method: str = "sum",
+        categorical_list_feature_aggregation_method: Literal["sum", "mean", "max"] = "sum",
         hidden_dim: int | None = None,
         item_cache_batch_size: int | None = None,
     ) -> "TwoTower":
@@ -621,14 +595,13 @@ class TwoTower(torch.nn.Module):
         from replay.nn.mask import DefaultAttentionMask
         from replay.nn.sequential import PositionAwareAggregator, SasRecTransformerLayer
 
-        excluded_features = [
-            schema.query_id_feature_name,
-            schema.timestamp_feature_name,
-            *(excluded_features or []),
-        ]
-        excluded_features = list(set(excluded_features))
+        inferred_excluded_features = (schema.query_id_feature_name, schema.timestamp_feature_name)
+        excluded_features = [name for name in inferred_excluded_features if name is not None] + (
+            excluded_features or []
+        )
+        excluded_features = list(dict.fromkeys(excluded_features))
 
-        feature_names = set(schema.names) - set(excluded_features)
+        feature_names = [name for name in schema.names if name not in excluded_features]
 
         common_aggregator = SumAggregator(embedding_dim=embedding_dim)
         return cls(
@@ -698,7 +671,7 @@ class TwoTower(torch.nn.Module):
         negative_labels: torch.LongTensor,
         target_padding_mask: torch.BoolTensor,
     ) -> TrainOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -707,7 +680,7 @@ class TwoTower(torch.nn.Module):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )
@@ -734,7 +707,7 @@ class TwoTower(torch.nn.Module):
         padding_mask: torch.BoolTensor,
         candidates_to_score: torch.LongTensor | None = None,
     ) -> InferenceOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -744,7 +717,7 @@ class TwoTower(torch.nn.Module):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )

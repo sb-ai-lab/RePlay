@@ -1,3 +1,5 @@
+from typing import Any
+
 import torch
 
 from replay.data.nn import TensorMap
@@ -31,7 +33,7 @@ class GroupedCESampled(CESampled):
         logical_batch_size: int,
         cardinality: int | None = None,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
+        **kwargs: Any,
     ) -> None:
         """
         :param logical_batch_size: Number of rows that share one negative pool.
@@ -53,6 +55,7 @@ class GroupedCESampled(CESampled):
         self.logical_batch_size = logical_batch_size
         self.cardinality = cardinality
         self.register_buffer("_negative_column_lookup", None, persistent=False)
+        self._negative_column_lookup: torch.Tensor | None
 
     def _validate_inputs(
         self,
