@@ -98,11 +98,13 @@ class FeaturesReader(FeaturesReaderProtocol):
         feature: np.ndarray
 
         for k in metadata_names:
+            dtype = np.float32 if schema[k].is_num else np.int64
             if schema[k].is_list:
-                values = features[k].tolist()
-                feature = np.array(values, dtype=np.float32) if schema[k].is_num else np.array(values, dtype=np.int64)
+                feature = np.asarray(
+                    features[k].to_list(),
+                    dtype=dtype,
+                )
             else:
-                dtype = np.float32 if schema[k].is_num else np.int64
                 feature = features[k].to_numpy(dtype=dtype)
 
             feature_tensor = torch.asarray(

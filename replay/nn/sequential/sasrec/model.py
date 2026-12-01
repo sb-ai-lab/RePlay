@@ -4,7 +4,7 @@ import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
-from replay.nn.embedding import SasRecEmbedderProto as EmbedderProto
+from replay.nn.embedding import SequenceEmbedderProto
 from replay.nn.head import EmbeddingTyingHead
 from replay.nn.loss import LossProto
 from replay.nn.mask import AttentionMaskProto
@@ -24,7 +24,7 @@ class SasRecBody(torch.nn.Module):
 
     def __init__(
         self,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
         encoder: EncoderProto,

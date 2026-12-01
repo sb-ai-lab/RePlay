@@ -8,6 +8,9 @@ from replay.data.nn.schema import TensorFeatureInfo, TensorMap, TensorSchema
 
 
 class SequenceEmbedderProto(Protocol):
+    @property
+    def feature_names(self) -> Sequence[str]: ...
+
     def __call__(
         self,
         feature_tensors: TensorMap,
@@ -20,19 +23,12 @@ class SequenceEmbedderProto(Protocol):
         feature_names: Sequence[str] | None = None,
     ) -> TensorMap: ...
 
-    def reset_parameters(self) -> None: ...
-
-
-class SasRecEmbedderProto(SequenceEmbedderProto, Protocol):
     def get_item_weights(
         self,
-        indices: torch.LongTensor | None,
+        indices: torch.LongTensor | None = None,
     ) -> torch.Tensor: ...
 
-
-class TwoTowerEmbedderProto(SequenceEmbedderProto, Protocol):
-    @property
-    def feature_names(self) -> Sequence[str]: ...
+    def reset_parameters(self) -> None: ...
 
 
 class EmbeddingProto(Protocol):
@@ -48,7 +44,7 @@ class EmbeddingProto(Protocol):
     def reset_parameters(self) -> None: ...
 
 
-class SequenceEmbedding(torch.nn.Module, SasRecEmbedderProto, TwoTowerEmbedderProto):
+class SequenceEmbedding(torch.nn.Module, SequenceEmbedderProto):
     """
     The embedding generation class for all types of features given into the sequential models.
 

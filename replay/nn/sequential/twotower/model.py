@@ -5,7 +5,7 @@ import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
-from replay.nn.embedding import TwoTowerEmbedderProto as EmbedderProto
+from replay.nn.embedding import SequenceEmbedderProto
 from replay.nn.ffn import ItemEncoderProto
 from replay.nn.head import EmbeddingTyingHead
 from replay.nn.loss import LossProto
@@ -26,7 +26,7 @@ class QueryTower(torch.nn.Module):
     def __init__(
         self,
         feature_names: Sequence[str],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
         encoder: QueryEncoderProto,
@@ -105,7 +105,7 @@ class ItemTower(torch.nn.Module):
         self,
         schema: TensorSchema,
         item_features_reader: FeaturesReaderProtocol,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
         cache_batch_size: int | None = None,
@@ -171,7 +171,7 @@ class ItemTower(torch.nn.Module):
     def from_item_features(
         cls,
         item_features: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
     ) -> "ItemTower":
@@ -211,7 +211,7 @@ class ItemTower(torch.nn.Module):
     def from_checkpoint(
         cls,
         state_dict: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
         **kwargs: Any,
@@ -346,7 +346,7 @@ class TwoTowerBody(torch.nn.Module):
     def __init__(
         self,
         schema: TensorSchema,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         attn_mask_builder: AttentionMaskProto,
         query_tower_feature_names: Sequence[str],
         query_embedding_aggregator: AggregatorProto,
