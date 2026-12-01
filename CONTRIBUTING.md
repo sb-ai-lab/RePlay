@@ -142,6 +142,7 @@ In order to automate checking of the code quality, please run:
 ```bash
 poetry run ruff check .
 poetry run ruff format --check .
+poetry run mypy
 ./poetry_wrapper.sh check
 ./poetry_wrapper.sh --experimental check
 ```
