@@ -1,31 +1,31 @@
-from collections.abc import Callable
+from typing import Any
 
 import torch
 
 from replay.data.nn import TensorMap
 
-from .base import SampledLossBase, mask_negative_logits, weighted_mean
+from .base import LogitsCallbackProto, LossProto, SampledLossBase, mask_negative_logits, weighted_mean
 
 
-class CE(torch.nn.Module):
+class CE(torch.nn.Module, LossProto):
     """
     Full Cross-Entropy loss
     Calculates loss over all items catalog.
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used.
         You can pass all parameters for initializing the object via kwargs.
         """
         super().__init__()
         self._loss = torch.nn.CrossEntropyLoss(**kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -43,7 +43,7 @@ class CE(torch.nn.Module):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -95,8 +95,8 @@ class CEWeighted(CE):
     def __init__(
         self,
         feature_name: str,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used with the parameter ``reduction="none"``.
         You can pass all other parameters for initializing the object via kwargs.
@@ -156,8 +156,8 @@ class CESampled(SampledLossBase):
     def __init__(
         self,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used.
         You can pass all parameters for initializing the object via kwargs.
@@ -171,12 +171,12 @@ class CESampled(SampledLossBase):
         super().__init__()
         self.negative_labels_ignore_index = negative_labels_ignore_index
         self._loss = torch.nn.CrossEntropyLoss(**kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -194,7 +194,7 @@ class CESampled(SampledLossBase):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -268,8 +268,8 @@ class CESampledWeighted(CESampled):
         self,
         feature_name: str,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used with the parameter ``reduction="none"``.
         You can pass all other parameters for initializing the object via kwargs.

@@ -1,41 +1,16 @@
-from collections.abc import Sequence
-from typing import Literal, Protocol
+from typing import Literal
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
+from replay.nn.embedding import SequenceEmbedderProto
 from replay.nn.loss import LossProto
 from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.sequential.base import BaseSequentialModel
 
-
-class EmbedderProto(Protocol):
-    def get_item_weights(
-        self,
-        indices: torch.LongTensor | None,
-    ) -> torch.Tensor: ...
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        feature_names: Sequence[str] | None = None,
-    ) -> TensorMap: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class EncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-        padding_mask: torch.BoolTensor,
-        attention_mask: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
+from .transformer import QueryEncoderProto as EncoderProto
 
 
 class SasRecBody(torch.nn.Module):
@@ -47,7 +22,7 @@ class SasRecBody(torch.nn.Module):
 
     def __init__(
         self,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
         encoder: EncoderProto,

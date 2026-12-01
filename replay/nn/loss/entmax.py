@@ -1,14 +1,14 @@
-from collections.abc import Callable
+from typing import Any, Literal
 
 import torch
 from torch.autograd.function import once_differentiable
 
 from replay.data.nn import TensorMap
 
-from .base import SampledLossBase, mask_negative_logits
+from .base import LogitsCallbackProto, LossProto, SampledLossBase, mask_negative_logits
 
 
-class PREntmax(torch.nn.Module):
+class PREntmax(torch.nn.Module, LossProto):
     """
     Full PR-Entmax loss over all items in the catalog.
     Without item frequencies, computes Entmax-1.5 on temperature-scaled logits.
@@ -22,8 +22,8 @@ class PREntmax(torch.nn.Module):
         gamma: float = 0.1,
         temperature: float = 10,
         eps: float = 1e-11,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, an internal Entmax-1.5 implementation is used.
         You can pass all its initialization parameters via kwargs.
@@ -51,12 +51,12 @@ class PREntmax(torch.nn.Module):
         self.temperature = temperature
         self.eps = eps
         self._loss = _Entmax15Loss(**kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -74,7 +74,7 @@ class PREntmax(torch.nn.Module):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -134,8 +134,8 @@ class PREntmaxSampled(SampledLossBase):
         temperature: float = 10,
         eps: float = 1e-11,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, an internal Entmax-1.5 implementation is used.
         You can pass all its initialization parameters via kwargs.
@@ -169,12 +169,12 @@ class PREntmaxSampled(SampledLossBase):
         self.eps = eps
         self.negative_labels_ignore_index = negative_labels_ignore_index
         self._loss = _Entmax15Loss(**kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -192,7 +192,7 @@ class PREntmaxSampled(SampledLossBase):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -273,7 +273,11 @@ class _Entmax15Loss(torch.nn.Module):
     the public RePlay API.
     """
 
-    def __init__(self, ignore_index=-100, reduction="mean"):
+    def __init__(
+        self,
+        ignore_index: int = -100,
+        reduction: Literal["none", "mean", "sum"] = "mean",
+    ) -> None:
         super().__init__()
         if reduction not in ("none", "mean", "sum"):
             msg = "reduction must be 'none', 'mean' or 'sum'"
@@ -281,7 +285,7 @@ class _Entmax15Loss(torch.nn.Module):
         self.ignore_index = ignore_index
         self.reduction = reduction
 
-    def forward(self, input, target):
+    def forward(self, input: torch.Tensor, target: torch.LongTensor) -> torch.Tensor:
         if input.ndim < 1 or not input.is_floating_point():
             msg = "input must be floating-point logits with a class axis"
             raise ValueError(msg)
@@ -314,7 +318,7 @@ class _Entmax15LossFunction(torch.autograd.Function):
     """Entmax-1.5 loss computation with an explicit backward."""
 
     @staticmethod
-    def forward(ctx, logits, target):
+    def forward(ctx: Any, logits: torch.Tensor, target: torch.LongTensor) -> torch.Tensor:
         z = logits - logits.amax(dim=-1, keepdim=True)
         x = z / 2
         dim = -1
@@ -351,6 +355,6 @@ class _Entmax15LossFunction(torch.autograd.Function):
 
     @staticmethod
     @once_differentiable
-    def backward(ctx, grad_output):
+    def backward(ctx: Any, grad_output: torch.Tensor) -> tuple[torch.Tensor, None]:
         (grad_logits,) = ctx.saved_tensors
         return grad_output.unsqueeze(-1) * grad_logits, None

@@ -1,11 +1,10 @@
-from collections.abc import Callable
 from typing import TypedDict
 
 import torch
 
 from replay.data.nn import TensorMap
 
-from .base import SampledLossBase, mask_negative_logits
+from .base import LogitsCallbackProto, SampledLossBase, mask_negative_logits
 
 
 class LogInCESampledOutput(TypedDict):
@@ -126,7 +125,7 @@ class LogInCE(LogInCEBase):
         log_epsilon: float = 1e-6,
         clamp_border: float = 100.0,
         negative_labels_ignore_index: int = -100,
-    ):
+    ) -> None:
         """
         :param cardinality: the number of unique items in the vocabulary (or catalog).
             The specified cardinality value must not take into account the padding value.
@@ -145,12 +144,12 @@ class LogInCE(LogInCEBase):
         self.log_epsilon = log_epsilon
         self.clamp_border = clamp_border
         self.negative_labels_ignore_index = negative_labels_ignore_index
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -168,7 +167,7 @@ class LogInCE(LogInCEBase):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -264,7 +263,7 @@ class LogInCESampled(LogInCEBase):
         log_epsilon: float = 1e-6,
         clamp_border: float = 100.0,
         negative_labels_ignore_index: int = -100,
-    ):
+    ) -> None:
         """
         :param log_epsilon: correction to avoid zero in the logarithm during loss calculation.
             Default: 1e-6.
@@ -280,12 +279,12 @@ class LogInCESampled(LogInCEBase):
         self.log_epsilon = log_epsilon
         self.clamp_border = clamp_border
         self.negative_labels_ignore_index = negative_labels_ignore_index
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -303,7 +302,7 @@ class LogInCESampled(LogInCEBase):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
