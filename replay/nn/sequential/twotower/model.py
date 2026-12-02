@@ -601,8 +601,8 @@ class TwoTower(torch.nn.Module):
             *(excluded_features or []),
         ]
         excluded_features = list(set(excluded_features))
-        feature_names = set(schema.names) - set(excluded_features)
-        
+        feature_names = list(set(schema.names) - set(excluded_features))
+
         common_aggregator = SumAggregator(embedding_dim=embedding_dim)
         return cls(
             TwoTowerBody(

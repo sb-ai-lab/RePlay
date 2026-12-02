@@ -95,13 +95,12 @@ class FeaturesReader(FeaturesReaderProtocol):
         features.reset_index(drop=True, inplace=True)
 
         self._features = {}
-        feature: np.ndarray
 
         for k in metadata_names:
             dtype = np.float32 if schema[k].is_num else np.int64
             if schema[k].is_list:
-                feature = np.asarray(
-                    features[k].to_list(),
+                feature = np.array(
+                    features[k].tolist(),
                     dtype=dtype,
                 )
             else:
