@@ -595,14 +595,14 @@ class TwoTower(torch.nn.Module):
         from replay.nn.mask import DefaultAttentionMask
         from replay.nn.sequential import PositionAwareAggregator, SasRecTransformerLayer
 
-        inferred_excluded_features = (schema.query_id_feature_name, schema.timestamp_feature_name)
-        excluded_features = [name for name in inferred_excluded_features if name is not None] + (
-            excluded_features or []
-        )
-        excluded_features = list(dict.fromkeys(excluded_features))
-
-        feature_names = [name for name in schema.names if name not in excluded_features]
-
+        excluded_features = [
+            schema.query_id_feature_name,
+            schema.timestamp_feature_name,
+            *(excluded_features or []),
+        ]
+        excluded_features = list(set(excluded_features))
+        feature_names = set(schema.names) - set(excluded_features)
+        
         common_aggregator = SumAggregator(embedding_dim=embedding_dim)
         return cls(
             TwoTowerBody(
