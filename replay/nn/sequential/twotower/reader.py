@@ -99,10 +99,7 @@ class FeaturesReader(FeaturesReaderProtocol):
         for k in metadata_names:
             dtype = np.float32 if schema[k].is_num else np.int64
             if schema[k].is_list:
-                feature = np.array(
-                    features[k].tolist(),
-                    dtype=dtype,
-                )
+                feature = np.asarray(features[k].to_list(), dtype=dtype)  # type: ignore[attr-defined]
             else:
                 feature = features[k].to_numpy(dtype=dtype)
 
