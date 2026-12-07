@@ -2,6 +2,8 @@ from typing import Protocol
 
 import torch
 
+from replay.nn.utils import warning_is_not_none
+
 
 class HeadProto(Protocol):
     def forward(
@@ -61,7 +63,11 @@ class EmbeddingTyingHead(torch.nn.Module):
 
 class ClassificationHead(torch.nn.Module):
     """
-    Classification head of n classes.
+    Classification head of ``n_classes`` classes.
+
+    The head applies a linear layer to hidden states and returns classification logits
+    of shape ``(batch_size, n_classes)`` or ``(batch_size, sequence_length, n_classes)``.
+    Item embeddings are not used, logits are always produced for all classes.
     """
 
     def __init__(self, hidden_size: int, n_classes: int) -> None:
@@ -78,6 +84,22 @@ class ClassificationHead(torch.nn.Module):
     def forward(
         self,
         hidden_states: torch.Tensor,
-        item_embeddings: torch.Tensor,  # noqa: ARG002
+        item_embeddings: torch.Tensor,
     ) -> torch.Tensor:
+        """
+        :param hidden_states: Hidden states of shape ``(batch_size, hidden_size)``
+            or ``(batch_size, sequence_length, hidden_size)``.
+        :param item_embeddings: Item embeddings. This argument is not used by the classification head.
+            Consequently, ``candidates_to_score`` has no effect when this head is used in a sequential model.
+        :return: Classification logits of shape ``(batch_size, n_classes)``
+            or ``(batch_size, sequence_length, n_classes)``.
+        """
+        all(
+            map(
+                warning_is_not_none(
+                    "Variable `{}` is not None. This will have no effect when using ClassificationHead."
+                ),
+                [(item_embeddings, "item_embeddings")],
+            )
+        )
         return self.linear(hidden_states)

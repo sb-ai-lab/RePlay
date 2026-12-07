@@ -65,7 +65,11 @@ def test_classification_head_forward(shape_hidden, expected_shape):
     item_embeddings = torch.rand(10, 128)
 
     head = ClassificationHead(hidden_size=128, n_classes=10)
-    scores = head(hidden_states, item_embeddings)
+    with pytest.warns(
+        RuntimeWarning,
+        match=r"Variable `item_embeddings` is not None\. This will have no effect when using ClassificationHead\.",
+    ):
+        scores = head(hidden_states, item_embeddings)
 
     assert scores.shape == expected_shape
 

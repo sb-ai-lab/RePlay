@@ -104,6 +104,8 @@ class BaseSequentialModel(torch.nn.Module):
             for which you need to get logits at the inference stage.\n
             **Note:** you must take into account the padding value when creating the tensor.\n
             The tensor participates in calculations only at the inference stage.
+            It has no effect if the model uses ``ClassificationHead``, because that head
+            does not use item embeddings and always produces logits for all classes.
             You don't have to submit an argument at training stage,
             but if it is submitted, then no effect will be provided.\n
             Default: ``None``.
