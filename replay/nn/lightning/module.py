@@ -92,7 +92,7 @@ class LightningModule(lightning.LightningModule):
     def configure_optimizers(self) -> Any:
         """
         Returns:
-            Tuple[List[torch.optim.Optimizer], List[torch.optim.lr_scheduler._LRScheduler]]:
+            tuple[list[torch.optim.Optimizer], list[torch.optim.lr_scheduler._LRScheduler]]:
                 Configured optimizer and lr scheduler.
         """
         optimizer_factory = self._optimizer_factory or OptimizerFactory()

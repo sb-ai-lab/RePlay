@@ -306,11 +306,6 @@ EmbeddingTyingHead
 .. autoclass:: replay.nn.head.EmbeddingTyingHead
    :members: forward
 
-ClassificationHead
-``````````````````
-.. autoclass:: replay.nn.head.ClassificationHead
-   :members: __init__, forward
-
 Universal Lighting module
 =========================
 

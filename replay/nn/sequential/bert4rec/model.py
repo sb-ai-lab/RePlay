@@ -1,11 +1,10 @@
 from collections.abc import Sequence
-from typing import Literal, Optional, Protocol
+from typing import Literal, Protocol
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
-from replay.nn.head import HeadProto
 from replay.nn.loss import LossProto
 from replay.nn.sequential.base import BaseSequentialModel
 
@@ -13,13 +12,13 @@ from replay.nn.sequential.base import BaseSequentialModel
 class EmbedderProto(Protocol):
     def get_item_weights(
         self,
-        indices: Optional[torch.LongTensor],
+        indices: torch.LongTensor | None,
     ) -> torch.Tensor: ...
 
     def forward(
         self,
         feature_tensors: TensorMap,
-        feature_names: Optional[Sequence[str]] = None,
+        feature_names: Sequence[str] | None = None,
     ) -> TensorMap: ...
 
     def reset_parameters(self) -> None: ...
@@ -168,16 +167,13 @@ class Bert4Rec(BaseSequentialModel):
         self,
         body: Bert4RecBody,
         loss: LossProto,
-        head: HeadProto | None = None,
     ):
         """
         :param body: An instance of Bert4RecBody.
         :param loss: An object of a class that performs loss calculation
             based on hidden states from the model, positive and optionally negative labels.
-        :param head: An object of a class that performs logits calculation from hidden states and item embeddings.
-            If ``None``, ``EmbeddingTyingHead`` is used.
         """
-        super().__init__(body=body, loss=loss, head=head)
+        super().__init__(body=body, loss=loss)
         self.reset_parameters()
 
     @classmethod
@@ -189,11 +185,10 @@ class Bert4Rec(BaseSequentialModel):
         num_blocks: int = 2,
         max_sequence_length: int = 50,
         dropout: float = 0.3,
-        feed_forward_hidden: Optional[int] = None,
+        feed_forward_hidden: int | None = None,
         activation: Literal["relu", "gelu"] = "gelu",
-        excluded_features: Optional[list[str]] = None,
+        excluded_features: list[str] | None = None,
         categorical_list_feature_aggregation_method: Literal["sum", "mean", "max"] = "sum",
-        head: HeadProto | None = None,
     ) -> "Bert4Rec":
         """
         Build a BERT4Rec model from common hyperparameters.
@@ -210,7 +205,6 @@ class Bert4Rec(BaseSequentialModel):
         :param excluded_features: Additional schema feature names to exclude from embedding generation.
             Query id and timestamp features are always excluded.
         :param categorical_list_feature_aggregation_method: Method to aggregate categorical-list feature values.
-        :param head: Optional logits head. If ``None``, ``EmbeddingTyingHead`` is used.
         :returns: Initialized BERT4Rec model with CE loss.
         """
         from replay.nn.agg import SumAggregator
@@ -250,9 +244,7 @@ class Bert4Rec(BaseSequentialModel):
         return cls(
             body=body,
             loss=CE(ignore_index=schema.item_id_features.item().padding_value),
-            head=head,
         )
 
     def reset_parameters(self) -> None:
         self.body.reset_parameters()
-        self.head.reset_parameters()

@@ -1,9 +1,9 @@
-from typing import Any, Optional, Union
+from typing import Any
 
 import torch
 
 from replay.data.nn import TensorMap
-from replay.nn.head import EmbeddingTyingHead, HeadProto
+from replay.nn.head import EmbeddingTyingHead
 from replay.nn.loss import LossProto
 from replay.nn.output import InferenceOutput, TrainOutput
 from replay.nn.utils import warning_is_not_none
@@ -20,11 +20,10 @@ class BaseSequentialModel(torch.nn.Module):
         self,
         body: Any,
         loss: LossProto,
-        head: HeadProto | None = None,
     ) -> None:
         super().__init__()
         self.body = body
-        self.head = EmbeddingTyingHead() if head is None else head
+        self.head = EmbeddingTyingHead()
         self.loss = loss
         self.loss.logits_callback = self.get_logits
 
@@ -38,7 +37,7 @@ class BaseSequentialModel(torch.nn.Module):
     def get_logits(
         self,
         model_embeddings: torch.Tensor,
-        candidates_to_score: Optional[torch.LongTensor] = None,
+        candidates_to_score: torch.LongTensor | None = None,
     ) -> torch.Tensor:
         item_embeddings: torch.Tensor = self.body.embedder.get_item_weights(candidates_to_score)
         logits: torch.Tensor = self.head(model_embeddings, item_embeddings)
@@ -73,7 +72,7 @@ class BaseSequentialModel(torch.nn.Module):
         self,
         feature_tensors: TensorMap,
         padding_mask: torch.BoolTensor,
-        candidates_to_score: Optional[torch.LongTensor] = None,
+        candidates_to_score: torch.LongTensor | None = None,
     ) -> InferenceOutput:
         hidden_states: torch.Tensor = self.body(feature_tensors, padding_mask)
         assert hidden_states.dim() == 3
@@ -90,11 +89,11 @@ class BaseSequentialModel(torch.nn.Module):
         self,
         feature_tensors: TensorMap,
         padding_mask: torch.BoolTensor,
-        candidates_to_score: Optional[torch.LongTensor] = None,
-        positive_labels: Optional[torch.LongTensor] = None,
-        negative_labels: Optional[torch.LongTensor] = None,
-        target_padding_mask: Optional[torch.BoolTensor] = None,
-    ) -> Union[TrainOutput, InferenceOutput]:
+        candidates_to_score: torch.LongTensor | None = None,
+        positive_labels: torch.LongTensor | None = None,
+        negative_labels: torch.LongTensor | None = None,
+        target_padding_mask: torch.BoolTensor | None = None,
+    ) -> TrainOutput | InferenceOutput:
         """
         :param feature_tensors: a dictionary of tensors to generate embeddings.
         :param padding_mask: A mask of shape ``(batch_size, sequence_length)``
@@ -104,8 +103,6 @@ class BaseSequentialModel(torch.nn.Module):
             for which you need to get logits at the inference stage.\n
             **Note:** you must take into account the padding value when creating the tensor.\n
             The tensor participates in calculations only at the inference stage.
-            It has no effect if the model uses ``ClassificationHead``, because that head
-            does not use item embeddings and always produces logits for all classes.
             You don't have to submit an argument at training stage,
             but if it is submitted, then no effect will be provided.\n
             Default: ``None``.

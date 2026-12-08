@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from replay.nn.head import EmbeddingTyingHead
 from replay.nn.output import InferenceOutput, TrainOutput
 
 
@@ -10,6 +11,10 @@ def test_body_forward(bert4rec_model, bert4rec_sequential_sample):
         bert4rec_sequential_sample["padding_mask"],
     )
     assert output.shape == (4, 5, 14)
+
+
+def test_bert4rec_uses_embedding_tying_head(bert4rec_model):
+    assert isinstance(bert4rec_model.head, EmbeddingTyingHead)
 
 
 @pytest.mark.parametrize(
