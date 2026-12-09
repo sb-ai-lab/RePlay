@@ -14,6 +14,7 @@ from replay.nn.transform import (
     SelectTransform,
     SequenceRollTransform,
     TargetAwareAdaptiveTrimTransform,
+    TensorOpTransform,
     TokenMaskTransform,
     TrimTransform,
     UniformNegativeSamplingTransform,
@@ -222,22 +223,30 @@ def test_token_mask_transform(random_batch):
 
 
 @pytest.mark.parametrize(
-    "mask_prob, batch",
+    "mask_prob, expected_mask",
     [
-        (0.0, {"padding_mask": torch.tensor([0, 0, 0, 0, 0, 1, 1, 1], dtype=torch.bool)}),
-        (1.0, {"padding_mask": torch.tensor([0, 0, 0, 0, 0, 1, 1, 1], dtype=torch.bool)}),
-        (1e-6, {"padding_mask": torch.tensor([0, 1, 1, 1, 1, 1, 1, 1], dtype=torch.bool)}),
+        pytest.param(1e-6, [[0, 0, 1, 1], [0, 1, 1, 0]], id="no-tokens-masked"),
+        pytest.param(1 - 1e-6, [[0, 0, 0, 0], [0, 0, 1, 0]], id="all-tokens-masked"),
     ],
 )
-def test_token_mask_transform_corner_cases(mask_prob, batch):
-    transform = TokenMaskTransform(mask_prob=mask_prob, token_name="padding_mask")
-    transformed_batch = transform(batch)
+def test_token_mask_transform_corner_cases(mask_prob, expected_mask):
+    padding_mask = torch.tensor([[0, 0, 1, 1], [0, 1, 1, 1]], dtype=torch.bool)
+    transform = TokenMaskTransform(
+        mask_prob=mask_prob,
+        token_name="padding_mask",
+        generator=torch.Generator().manual_seed(0),
+    )
+    transformed_batch = transform({"padding_mask": padding_mask})
 
     token_mask = transformed_batch["token_mask"]
-    padding_mask = batch["padding_mask"]
-    not_padded_token_mask = token_mask[padding_mask]
+    torch.testing.assert_close(token_mask, torch.tensor(expected_mask, dtype=torch.bool))
+    assert not (token_mask & ~padding_mask).any()
 
-    assert torch.any(not_padded_token_mask == 0)
+
+@pytest.mark.parametrize("mask_prob", [0.0, 1.0])
+def test_token_mask_transform_rejects_boundary_probabilities(mask_prob):
+    with pytest.raises(ValueError, match="0 < `mask_prob` < 1"):
+        TokenMaskTransform(mask_prob=mask_prob, token_name="padding_mask")
 
 
 @pytest.mark.parametrize("max_len", [1, 10])
@@ -519,3 +528,36 @@ def test_adaptive_trim_transform_immutability(random_batch_with_fixed_padding_le
     assert id(random_batch_with_fixed_padding_len) == input_batch_id
     assert set(random_batch_with_fixed_padding_len.keys()) == input_batch_keys
     assert random_batch_with_fixed_padding_len.items() == input_batch_items
+
+
+def test_tensor_op_transform_unary(random_batch):
+    source_mask = random_batch["item_id_mask"].clone()
+
+    transformed_batch = TensorOpTransform(torch.logical_not, "item_id_mask")(random_batch)
+
+    torch.testing.assert_close(transformed_batch["item_id_mask"], torch.logical_not(source_mask))
+    torch.testing.assert_close(random_batch["item_id_mask"], source_mask)
+
+
+def test_tensor_op_transform_binary(random_batch):
+    expected_mask = torch.logical_and(random_batch["item_id_mask"], random_batch["cat_feature_mask"])
+
+    transformed_batch = TensorOpTransform(
+        torch.logical_and,
+        "item_id_mask",
+        "cat_feature_mask",
+        out="combined_mask",
+    )(random_batch)
+
+    torch.testing.assert_close(transformed_batch["combined_mask"], expected_mask)
+    assert "combined_mask" not in random_batch
+
+
+def test_tensor_op_transform_rejects_non_callable():
+    with pytest.raises(TypeError, match=r"The function parameter must be callable\."):
+        TensorOpTransform(None, "mask")
+
+
+def test_tensor_op_transform_requires_input():
+    with pytest.raises(ValueError, match=r"At least one input tensor must be specified\."):
+        TensorOpTransform(torch.logical_not)
