@@ -1,6 +1,7 @@
-from typing import NotRequired, TypedDict
+from typing import TypedDict
 
 import torch
+from typing_extensions import NotRequired
 
 
 class TrainOutput(TypedDict):
