@@ -7,6 +7,7 @@ from .negative_sampling import (
     UniformNegativeSamplingTransform,
 )
 from .next_token import NextTokenTransform
+from .operation import TensorOpTransform
 from .rename import RenameTransform
 from .reshape import UnsqueezeTransform
 from .select import SelectTransform
@@ -26,6 +27,7 @@ __all__ = [
     "SelectTransform",
     "SequenceRollTransform",
     "TargetAwareAdaptiveTrimTransform",
+    "TensorOpTransform",
     "TokenMaskTransform",
     "TrimTransform",
     "UniformNegativeSamplingTransform",

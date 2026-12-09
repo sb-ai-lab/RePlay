@@ -1,0 +1,250 @@
+from collections.abc import Sequence
+from typing import Literal, Protocol
+
+import torch
+
+from replay.data.nn import TensorMap, TensorSchema
+from replay.nn.agg import AggregatorProto
+from replay.nn.loss import LossProto
+from replay.nn.sequential.base import BaseSequentialModel
+
+
+class EmbedderProto(Protocol):
+    def get_item_weights(
+        self,
+        indices: torch.LongTensor | None,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        feature_names: Sequence[str] | None = None,
+    ) -> TensorMap: ...
+
+    def reset_parameters(self) -> None: ...
+
+
+class EncoderProto(Protocol):
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+        padding_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
+
+
+class Bert4RecBody(torch.nn.Module):
+    """
+    Implementation of the body of the BERT4Rec model.\n
+    It can include various self-written blocks for modifying the model,
+    but the sequence of applying layers is fixed in accordance with the BERT4Rec architecture.
+    """
+
+    def __init__(
+        self,
+        embedder: EmbedderProto,
+        embedding_aggregator: AggregatorProto,
+        encoder: EncoderProto,
+    ):
+        """
+        :param embedder: An object of a class that performs the logic of
+            generating embeddings from an input set of tensors.
+        :param embedding_aggregator: An object of a class that performs the logic of aggregating multiple embeddings.\n
+            For example, it can be a ``sum`` or a ``concatenation``. For BERT4Rec, the aggregator is also expected
+            to apply token masking based on the ``token_mask`` tensor from ``feature_tensors``.
+        :param encoder: An object of a class that performs the logic of generating
+            a hidden embedding representation based on
+            features, padding masks, and aggregated embeddings.
+        """
+        super().__init__()
+        self.embedder = embedder
+        self.embedding_aggregator = embedding_aggregator
+        self.encoder = encoder
+
+    def reset_parameters(self) -> None:
+        self.embedder.reset_parameters()
+        self.embedding_aggregator.reset_parameters()
+        self.encoder.reset_parameters()
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        padding_mask: torch.BoolTensor,
+    ) -> torch.Tensor:
+        """
+        :param feature_tensors: a dictionary of tensors to generate embeddings.
+            It must contain a ``token_mask`` key where ``False`` marks masked tokens.
+        :param padding_mask: A mask of shape ``(batch_size, sequence_length)``
+            indicating which elements within ``key`` to ignore for the purpose of attention (i.e. treat as "padding").
+            ``False`` value indicates that the corresponding ``key`` value will be ignored.
+        :returns: The final hidden state.\n
+            Expected shape: ``(batch_size, sequence_length, embedding_dim)``
+        """
+        embeddings = self.embedder(feature_tensors)
+
+        assert "token_mask" in feature_tensors
+        agg_emb: torch.Tensor = self.embedding_aggregator(embeddings, feature_tensors["token_mask"])
+        assert agg_emb.dim() == 3
+
+        hidden_state: torch.Tensor = self.encoder(
+            feature_tensors=feature_tensors,
+            input_embeddings=agg_emb,
+            padding_mask=padding_mask,
+        )
+        assert agg_emb.size() == hidden_state.size()
+
+        return hidden_state
+
+
+class Bert4Rec(BaseSequentialModel):
+    """
+    A model using the BERT4Rec architecture as a hidden state generator.
+    The hidden states are multiplied by the item embeddings,
+    resulting in logits for each of the items.
+
+    Source paper: https://arxiv.org/pdf/1904.06690.
+
+    Example:
+
+    .. code-block:: python
+
+        >>> from replay.data import FeatureHint, FeatureSource, FeatureType
+        >>> from replay.data.nn import TensorFeatureInfo, TensorFeatureSource, TensorSchema
+        >>> from replay.nn.agg import SumAggregator
+        >>> from replay.nn.embedding import SequenceEmbedding
+        >>> from replay.nn.loss import CE
+        >>> from replay.nn.sequential import (
+        ...     Bert4Rec,
+        ...     Bert4RecBody,
+        ...     Bert4RecTransformerLayer,
+        ...     Bert4RecPositionAwareAggregator,
+        ... )
+        ...
+        >>> NUM_UNIQUE_ITEMS = 200 # number of unique item_id in the item catalog
+        >>> tensor_schema = TensorSchema(
+        ...     [
+        ...         TensorFeatureInfo(
+        ...             "item_id",
+        ...             is_seq=True,
+        ...             feature_type=FeatureType.CATEGORICAL,
+        ...             embedding_dim=256,
+        ...             padding_value=NUM_UNIQUE_ITEMS,
+        ...             cardinality=NUM_UNIQUE_ITEMS,
+        ...             feature_hint=FeatureHint.ITEM_ID,
+        ...             feature_sources=[TensorFeatureSource(FeatureSource.INTERACTIONS, "item_id")]
+        ...         ),
+        ...     ]
+        ... )
+        ...
+        >>> body = Bert4RecBody(
+        ...    embedder=SequenceEmbedding(
+        ...        schema=tensor_schema,
+        ...    ),
+        ...    embedding_aggregator=Bert4RecPositionAwareAggregator(
+        ...        embedding_aggregator=SumAggregator(embedding_dim=256),
+        ...        max_sequence_length=100,
+        ...        dropout=0.2,
+        ...    ),
+        ...    encoder=Bert4RecTransformerLayer(
+        ...        embedding_dim=256,
+        ...        num_heads=2,
+        ...        num_blocks=2,
+        ...        feed_forward_hidden=1024,
+        ...        dropout=0.3,
+        ...        activation="relu",
+        ...    ),
+        ... )
+        >>> bert4rec = Bert4Rec(
+        ...     body=body,
+        ...     loss=CE(ignore_index=tensor_schema[tensor_schema.item_id_feature_name].padding_value),
+        ... )
+
+    """
+
+    def __init__(
+        self,
+        body: Bert4RecBody,
+        loss: LossProto,
+    ):
+        """
+        :param body: An instance of Bert4RecBody.
+        :param loss: An object of a class that performs loss calculation
+            based on hidden states from the model, positive and optionally negative labels.
+        """
+        super().__init__(body=body, loss=loss)
+        self.reset_parameters()
+
+    @classmethod
+    def from_params(
+        cls,
+        schema: TensorSchema,
+        embedding_dim: int = 192,
+        num_heads: int = 4,
+        num_blocks: int = 2,
+        max_sequence_length: int = 50,
+        dropout: float = 0.3,
+        feed_forward_hidden: int | None = None,
+        activation: Literal["relu", "gelu"] = "gelu",
+        excluded_features: list[str] | None = None,
+        categorical_list_feature_aggregation_method: Literal["sum", "mean", "max"] = "sum",
+    ) -> "Bert4Rec":
+        """
+        Build a BERT4Rec model from common hyperparameters.
+
+        :param schema: Tensor schema of input sequence features.
+        :param embedding_dim: Common hidden size used by embeddings, aggregation, and transformer blocks.
+        :param num_heads: Number of attention heads.
+        :param num_blocks: Number of transformer blocks.
+        :param max_sequence_length: Maximum sequence length for learned positional embeddings.
+        :param dropout: Dropout probability.
+        :param feed_forward_hidden: Hidden size of the transformer feed-forward network.
+            If ``None``, it is set to ``4 * embedding_dim``.
+        :param activation: Activation function used in the feed-forward network.
+        :param excluded_features: Additional schema feature names to exclude from embedding generation.
+            Query id and timestamp features are always excluded.
+        :param categorical_list_feature_aggregation_method: Method to aggregate categorical-list feature values.
+        :returns: Initialized BERT4Rec model with CE loss.
+        """
+        from replay.nn.agg import SumAggregator
+        from replay.nn.embedding import SequenceEmbedding
+        from replay.nn.loss import CE
+
+        from .agg import Bert4RecPositionAwareAggregator
+        from .transformer import Bert4RecTransformerLayer
+
+        excluded_features = [
+            schema.query_id_feature_name,
+            schema.timestamp_feature_name,
+            *(excluded_features or []),
+        ]
+        excluded_features = list(set(excluded_features))
+
+        body = Bert4RecBody(
+            embedder=SequenceEmbedding(
+                schema=schema,
+                categorical_list_feature_aggregation_method=categorical_list_feature_aggregation_method,
+                excluded_features=excluded_features,
+            ),
+            embedding_aggregator=Bert4RecPositionAwareAggregator(
+                embedding_aggregator=SumAggregator(embedding_dim=embedding_dim),
+                max_sequence_length=max_sequence_length,
+                dropout=dropout,
+            ),
+            encoder=Bert4RecTransformerLayer(
+                embedding_dim=embedding_dim,
+                num_heads=num_heads,
+                num_blocks=num_blocks,
+                feed_forward_hidden=feed_forward_hidden or 4 * embedding_dim,
+                dropout=dropout,
+                activation=activation,
+            ),
+        )
+        return cls(
+            body=body,
+            loss=CE(ignore_index=schema.item_id_features.item().padding_value),
+        )
+
+    def reset_parameters(self) -> None:
+        self.body.reset_parameters()
