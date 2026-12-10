@@ -6,7 +6,7 @@ from replay.data.nn import TensorMap
 from replay.nn.attention import MultiHeadDifferentialAttention
 from replay.nn.ffn import SwiGLU
 
-from .transformer import SasRecEncoderProto
+from .transformer import EncoderProto
 
 
 class DiffTransformerBlock(torch.nn.Module):
@@ -65,7 +65,7 @@ class DiffTransformerBlock(torch.nn.Module):
         return feedforward_block_out
 
 
-class DiffTransformerLayer(torch.nn.Module, SasRecEncoderProto):
+class DiffTransformerLayer(torch.nn.Module, EncoderProto):
     """
     Stacked blocks of the DiffTransformer Architecture.
     A single block consists of Multi-Head Differential Attention followed by a SwiGLU Feed-Forward Network.

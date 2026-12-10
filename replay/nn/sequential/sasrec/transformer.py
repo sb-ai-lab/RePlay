@@ -7,7 +7,7 @@ from replay.data.nn import TensorMap
 from replay.nn.ffn import PointWiseFeedForward
 
 
-class SasRecEncoderProto(Protocol):
+class EncoderProto(Protocol):
     def __call__(
         self,
         feature_tensors: TensorMap,
@@ -27,7 +27,7 @@ class SasRecEncoderProto(Protocol):
     def reset_parameters(self) -> None: ...
 
 
-class SasRecTransformerLayer(torch.nn.Module, SasRecEncoderProto):
+class SasRecTransformerLayer(torch.nn.Module, EncoderProto):
     """
     SasRec vanilla layer.
     The layer consists of Multi-Head Attention followed by a Point-Wise Feed-Forward Network.

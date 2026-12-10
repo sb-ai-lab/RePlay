@@ -10,7 +10,7 @@ from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.sequential.base import BaseSequentialModel
 
-from .transformer import SasRecEncoderProto
+from .transformer import EncoderProto
 
 
 class SasRecBody(torch.nn.Module):
@@ -25,7 +25,7 @@ class SasRecBody(torch.nn.Module):
         embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
-        encoder: SasRecEncoderProto,
+        encoder: EncoderProto,
         output_normalization: NormalizerProto,
     ):
         """
