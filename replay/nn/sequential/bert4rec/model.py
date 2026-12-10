@@ -8,7 +8,7 @@ from replay.nn.loss import LossProto
 from replay.nn.sequential.base import BaseSequentialModel
 
 from .agg import MaskedAggregatorProto
-from .transformer import EncoderProto
+from .transformer import Bert4RecEncoderProto
 
 
 class Bert4RecBody(torch.nn.Module):
@@ -22,7 +22,7 @@ class Bert4RecBody(torch.nn.Module):
         self,
         embedder: SequenceEmbedderProto,
         embedding_aggregator: MaskedAggregatorProto,
-        encoder: EncoderProto,
+        encoder: Bert4RecEncoderProto,
     ):
         """
         :param embedder: An object of a class that performs the logic of

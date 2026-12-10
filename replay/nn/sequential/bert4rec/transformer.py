@@ -7,7 +7,7 @@ from replay.data.nn import TensorMap
 from replay.nn.ffn import PositionwiseFeedForward
 
 
-class EncoderProto(Protocol):
+class Bert4RecEncoderProto(Protocol):
     def __call__(
         self,
         feature_tensors: TensorMap,
@@ -93,7 +93,7 @@ class Bert4RecTransformerBlock(torch.nn.Module):
         return self.dropout(z)
 
 
-class Bert4RecTransformerLayer(torch.nn.Module, EncoderProto):
+class Bert4RecTransformerLayer(torch.nn.Module, Bert4RecEncoderProto):
     """
     Stack of BERT4Rec transformer blocks.
     """

@@ -1,10 +1,10 @@
 import torch
 
 from replay.data.nn import TensorMap
-from replay.nn.sequential.sasrec.transformer import QueryEncoderProto
+from replay.nn.sequential.sasrec.transformer import SasRecEncoderProto
 
 
-class LengthBucketedQueryEncoder(torch.nn.Module, QueryEncoderProto):
+class LengthBucketedQueryEncoder(torch.nn.Module, SasRecEncoderProto):
     """Run similarly sized left-padded sequences together during training.
 
     The wrapper sorts rows by the number of ``True`` values in ``padding_mask``,

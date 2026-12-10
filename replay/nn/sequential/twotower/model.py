@@ -12,7 +12,7 @@ from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.output import InferenceOutput, TrainOutput
 from replay.nn.sequential.base import BaseSequentialModel
-from replay.nn.sequential.sasrec.transformer import QueryEncoderProto
+from replay.nn.sequential.sasrec.transformer import SasRecEncoderProto
 
 from .reader import FeaturesReaderProtocol
 
@@ -28,7 +28,7 @@ class QueryTower(torch.nn.Module):
         embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
-        encoder: QueryEncoderProto,
+        encoder: SasRecEncoderProto,
         output_normalization: NormalizerProto,
     ):
         """
@@ -350,7 +350,7 @@ class TwoTowerBody(torch.nn.Module):
         query_tower_feature_names: Sequence[str],
         query_embedding_aggregator: AggregatorProto,
         item_embedding_aggregator: AggregatorProto,
-        query_encoder: QueryEncoderProto,
+        query_encoder: SasRecEncoderProto,
         query_tower_output_normalization: NormalizerProto,
         item_encoder: ItemEncoderProto,
         item_features_reader: FeaturesReaderProtocol,
