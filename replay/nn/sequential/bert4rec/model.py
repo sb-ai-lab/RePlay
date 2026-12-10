@@ -1,38 +1,14 @@
-from collections.abc import Sequence
-from typing import Literal, Protocol
+from typing import Literal
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
-from replay.nn.agg import AggregatorProto
+from replay.nn.embedding import SequenceEmbedderProto
 from replay.nn.loss import LossProto
 from replay.nn.sequential.base import BaseSequentialModel
 
-
-class EmbedderProto(Protocol):
-    def get_item_weights(
-        self,
-        indices: torch.LongTensor | None,
-    ) -> torch.Tensor: ...
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        feature_names: Sequence[str] | None = None,
-    ) -> TensorMap: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class EncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-        padding_mask: torch.BoolTensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
+from .agg import MaskedAggregatorProto
+from .transformer import EncoderProto
 
 
 class Bert4RecBody(torch.nn.Module):
@@ -44,8 +20,8 @@ class Bert4RecBody(torch.nn.Module):
 
     def __init__(
         self,
-        embedder: EmbedderProto,
-        embedding_aggregator: AggregatorProto,
+        embedder: SequenceEmbedderProto,
+        embedding_aggregator: MaskedAggregatorProto,
         encoder: EncoderProto,
     ):
         """

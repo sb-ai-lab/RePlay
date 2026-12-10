@@ -12,6 +12,7 @@ from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.output import InferenceOutput, TrainOutput
 from replay.nn.sequential.base import BaseSequentialModel
+from replay.nn.sequential.sasrec.transformer import QueryEncoderProto
 
 from .reader import FeaturesReaderProtocol
 
