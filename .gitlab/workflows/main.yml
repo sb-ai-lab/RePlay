@@ -89,6 +89,18 @@ ruff:
   tags:
     - ${RUNNER}
 
+mypy:
+  stage: code_quality
+  variables:
+    WRAPPER_EXTRAS: --only style
+  before_script:
+    - *wrapper_install
+  script:
+    - *activate_poetry
+    - poetry run mypy
+  tags:
+    - ${RUNNER}
+
 poetry-check:
   stage: code_quality
   variables:
@@ -279,6 +291,7 @@ sphinx-job:
   stage: docs_quality
   needs:
     - ruff
+    - mypy
     - toml-sort
     - poetry-check
   variables:
@@ -328,6 +341,7 @@ sphinx-job:
     - ${RUNNER}
   needs:
     - ruff
+    - mypy
     - toml-sort
     - poetry-check
   before_script:

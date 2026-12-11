@@ -1,4 +1,5 @@
 import contextlib
+from typing import Protocol
 
 import torch
 
@@ -6,7 +7,23 @@ from replay.data.nn.schema import TensorMap
 from replay.nn.agg import AggregatorProto
 
 
-class Bert4RecPositionAwareAggregator(torch.nn.Module):
+class MaskedAggregatorProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        token_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        token_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
+
+
+class Bert4RecPositionAwareAggregator(torch.nn.Module, MaskedAggregatorProto):
     """
     Aggregates feature embeddings, applies BERT4Rec token masking, and adds positional embeddings.
     """

@@ -10,7 +10,7 @@ class EmbeddingTyingHead(torch.nn.Module):
     As a result of the work, the scores for each item will be obtained.
     """
 
-    def __init__(self):
+    def __init__(self) -> None:
         super().__init__()
 
     def forward(
