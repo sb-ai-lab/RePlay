@@ -1,52 +1,20 @@
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
+from replay.nn.embedding import SequenceEmbedderProto
+from replay.nn.ffn import ItemEncoderProto
 from replay.nn.loss import LossProto
 from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.output import InferenceOutput, TrainOutput
 from replay.nn.sequential.base import BaseSequentialModel
+from replay.nn.sequential.sasrec.transformer import EncoderProto
 
 from .reader import FeaturesReaderProtocol
-
-
-class EmbedderProto(Protocol):
-    @property
-    def feature_names(self) -> Sequence[str]: ...
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        feature_names: Sequence[str] | None = None,
-    ) -> TensorMap: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class QueryEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-        padding_mask: torch.BoolTensor,
-        attention_mask: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class ItemEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
 
 
 class QueryTower(torch.nn.Module):
@@ -57,10 +25,10 @@ class QueryTower(torch.nn.Module):
     def __init__(
         self,
         feature_names: Sequence[str],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
-        encoder: QueryEncoderProto,
+        encoder: EncoderProto,
         output_normalization: NormalizerProto,
     ):
         """
@@ -136,7 +104,7 @@ class ItemTower(torch.nn.Module):
         self,
         schema: TensorSchema,
         item_features_reader: FeaturesReaderProtocol,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
         cache_batch_size: int | None = None,
@@ -187,7 +155,7 @@ class ItemTower(torch.nn.Module):
         missing_keys: list[str],
         unexpected_keys: list[str],
         error_msgs: list[str],
-    ):
+    ) -> None:
         cache_key = f"{prefix}cache"
         cache = state_dict.pop(cache_key, None)
         super()._load_from_state_dict(
@@ -202,7 +170,7 @@ class ItemTower(torch.nn.Module):
     def from_item_features(
         cls,
         item_features: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
     ) -> "ItemTower":
@@ -242,10 +210,10 @@ class ItemTower(torch.nn.Module):
     def from_checkpoint(
         cls,
         state_dict: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
-        **kwargs,
+        **kwargs: Any,
     ) -> "ItemTower":
         """
         Restore :class:`ItemTower` from checkpoint state dictionary.
@@ -332,7 +300,7 @@ class ItemTower(torch.nn.Module):
     def forward(
         self,
         candidates_to_score: torch.LongTensor | None = None,
-    ):
+    ) -> torch.Tensor:
         """
         :param candidates_to_score: IDs of items used for obtaining item embeddings from the item tower.
             If it is set to ``None``, all item embeddings from the item tower will be returned.
@@ -377,12 +345,12 @@ class TwoTowerBody(torch.nn.Module):
     def __init__(
         self,
         schema: TensorSchema,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         attn_mask_builder: AttentionMaskProto,
         query_tower_feature_names: Sequence[str],
         query_embedding_aggregator: AggregatorProto,
         item_embedding_aggregator: AggregatorProto,
-        query_encoder: QueryEncoderProto,
+        query_encoder: EncoderProto,
         query_tower_output_normalization: NormalizerProto,
         item_encoder: ItemEncoderProto,
         item_features_reader: FeaturesReaderProtocol,
@@ -452,6 +420,12 @@ class TwoTowerBody(torch.nn.Module):
 
 
 class ContextMergerProto(Protocol):
+    def __call__(
+        self,
+        model_hidden_state: torch.Tensor,
+        feature_tensors: TensorMap,
+    ) -> torch.Tensor: ...
+
     def forward(
         self,
         model_hidden_state: torch.Tensor,
@@ -571,7 +545,7 @@ class TwoTower(BaseSequentialModel):
         max_sequence_length: int = 50,
         dropout: float = 0.3,
         excluded_features: list[str] | None = None,
-        categorical_list_feature_aggregation_method: str = "sum",
+        categorical_list_feature_aggregation_method: Literal["sum", "mean", "max"] = "sum",
         hidden_dim: int | None = None,
         item_cache_batch_size: int | None = None,
     ) -> "TwoTower":
@@ -621,8 +595,7 @@ class TwoTower(BaseSequentialModel):
             *(excluded_features or []),
         ]
         excluded_features = list(set(excluded_features))
-
-        feature_names = set(schema.names) - set(excluded_features)
+        feature_names = list(set(schema.names) - set(excluded_features))
 
         common_aggregator = SumAggregator(embedding_dim=embedding_dim)
         return cls(
@@ -692,7 +665,7 @@ class TwoTower(BaseSequentialModel):
         negative_labels: torch.LongTensor,
         target_padding_mask: torch.BoolTensor,
     ) -> TrainOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -701,7 +674,7 @@ class TwoTower(BaseSequentialModel):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )
@@ -728,7 +701,7 @@ class TwoTower(BaseSequentialModel):
         padding_mask: torch.BoolTensor,
         candidates_to_score: torch.LongTensor | None = None,
     ) -> InferenceOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -738,7 +711,7 @@ class TwoTower(BaseSequentialModel):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )

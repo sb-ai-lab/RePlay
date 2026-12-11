@@ -31,7 +31,7 @@ class UniformNegativeSamplingTransform(torch.nn.Module):
         cardinality: int,
         num_negative_samples: int,
         *,
-        out_feature_name: str | None = "negative_labels",
+        out_feature_name: str = "negative_labels",
         sample_distribution: torch.Tensor | None = None,
         generator: torch.Generator | None = None,
     ) -> None:
@@ -261,8 +261,8 @@ class MultiClassNegativeSamplingTransform(torch.nn.Module):
         num_negative_samples: int,
         sample_mask: torch.Tensor,
         *,
-        negative_selector_name: str | None = "negative_selector",
-        out_feature_name: str | None = "negative_labels",
+        negative_selector_name: str = "negative_selector",
+        out_feature_name: str = "negative_labels",
         generator: torch.Generator | None = None,
     ) -> None:
         """

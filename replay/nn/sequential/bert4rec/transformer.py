@@ -1,10 +1,28 @@
 import contextlib
-from typing import Literal
+from typing import Literal, Protocol
 
 import torch
 
 from replay.data.nn import TensorMap
 from replay.nn.ffn import PositionwiseFeedForward
+
+
+class Bert4RecEncoderProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+        padding_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+        padding_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
 
 
 class Bert4RecTransformerBlock(torch.nn.Module):
@@ -75,7 +93,7 @@ class Bert4RecTransformerBlock(torch.nn.Module):
         return self.dropout(z)
 
 
-class Bert4RecTransformerLayer(torch.nn.Module):
+class Bert4RecTransformerLayer(torch.nn.Module, Bert4RecEncoderProto):
     """
     Stack of BERT4Rec transformer blocks.
     """

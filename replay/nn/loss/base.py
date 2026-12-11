@@ -1,4 +1,3 @@
-from collections.abc import Callable
 from typing import Protocol, TypedDict
 
 import torch
@@ -6,16 +5,35 @@ import torch
 from replay.data.nn import TensorMap
 
 
+class LogitsCallbackProto(Protocol):
+    def __call__(
+        self,
+        model_embeddings: torch.Tensor,
+        item_ids: torch.LongTensor | None = None,
+        /,
+    ) -> torch.Tensor: ...
+
+
 class LossProto(Protocol):
     """Class-protocol for working with losses inside models"""
+
+    def __call__(
+        self,
+        model_embeddings: torch.Tensor,
+        feature_tensors: TensorMap,
+        positive_labels: torch.LongTensor,
+        negative_labels: torch.LongTensor,
+        padding_mask: torch.BoolTensor,
+        target_padding_mask: torch.BoolTensor,
+    ) -> torch.Tensor: ...
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]: ...
+    ) -> LogitsCallbackProto: ...
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None: ...
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None: ...
 
     def forward(
         self,
@@ -37,7 +55,7 @@ class SampledLossOutput(TypedDict):
     negative_labels: torch.LongTensor
 
 
-class SampledLossBase(torch.nn.Module):
+class SampledLossBase(torch.nn.Module, LossProto):
     """The base class for calculating sampled losses"""
 
     negative_labels_ignore_index: int
@@ -45,7 +63,11 @@ class SampledLossBase(torch.nn.Module):
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
+        raise NotImplementedError()  # pragma: no cover
+
+    @logits_callback.setter
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         raise NotImplementedError()  # pragma: no cover
 
     def get_sampled_logits(
