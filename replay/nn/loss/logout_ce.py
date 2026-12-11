@@ -1,13 +1,13 @@
-from collections.abc import Callable
+from typing import Any
 
 import torch
 
 from replay.data.nn import TensorMap
 
-from .base import mask_negative_logits, weighted_mean
+from .base import LogitsCallbackProto, LossProto, mask_negative_logits, weighted_mean
 
 
-class LogOutCE(torch.nn.Module):
+class LogOutCE(torch.nn.Module, LossProto):
     """
     LogOutCE loss.
 
@@ -27,8 +27,8 @@ class LogOutCE(torch.nn.Module):
         self,
         cardinality: int,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used.
         You can pass all parameters for initializing the object via kwargs.
@@ -45,12 +45,12 @@ class LogOutCE(torch.nn.Module):
         self.cardinality = cardinality
         self.negative_labels_ignore_index = negative_labels_ignore_index
         self._loss = torch.nn.CrossEntropyLoss(**kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -68,7 +68,7 @@ class LogOutCE(torch.nn.Module):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -172,8 +172,8 @@ class LogOutCEWeighted(LogOutCE):
         cardinality: int,
         feature_name: str,
         negative_labels_ignore_index: int = -100,
-        **kwargs,
-    ):
+        **kwargs: Any,
+    ) -> None:
         """
         To calculate the loss, ``torch.nn.CrossEntropyLoss`` is used with the parameter ``reduction="none"``.
         You can pass all other parameters for initializing the object via kwargs.

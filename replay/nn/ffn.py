@@ -1,11 +1,27 @@
 import contextlib
-from typing import Literal
+from typing import Literal, Protocol
 
 import torch
 
 from replay.data.nn.schema import TensorMap
 
 from .utils import create_activation
+
+
+class ItemEncoderProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
 
 
 class PointWiseFeedForward(torch.nn.Module):
@@ -145,7 +161,7 @@ class SwiGLU(torch.nn.Module):
         return self.W2(activation * linear)  # Element-wise multiplication and projection
 
 
-class SwiGLUEncoder(torch.nn.Module):
+class SwiGLUEncoder(torch.nn.Module, ItemEncoderProto):
     """
     The MLP block consists of a SwiGLU feed-forward network followed by a RMSNorm layer with a skip connection.
     """
