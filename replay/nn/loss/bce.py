@@ -1,13 +1,13 @@
-from collections.abc import Callable
+from typing import Any
 
 import torch
 
 from replay.data.nn import TensorMap
 
-from .base import SampledLossBase, mask_negative_logits
+from .base import LogitsCallbackProto, LossProto, SampledLossBase, mask_negative_logits
 
 
-class BCE(torch.nn.Module):
+class BCE(torch.nn.Module, LossProto):
     """
     Pointwise Binary Cross-Entropy loss.
     Calculates loss over all items catalog.
@@ -16,19 +16,19 @@ class BCE(torch.nn.Module):
     (there are several labels for each position in the sequence).
     """
 
-    def __init__(self, **kwargs):
+    def __init__(self, **kwargs: Any) -> None:
         """
         To calculate the loss, ``torch.nn.BCEWithLogitsLoss`` is used with the parameter ``reduction="sum"``.
         You can pass all other parameters for initializing the object via kwargs.
         """
         super().__init__()
         self._loss = torch.nn.BCEWithLogitsLoss(reduction="sum", **kwargs)
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -46,7 +46,7 @@ class BCE(torch.nn.Module):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(
@@ -109,7 +109,7 @@ class BCESampled(SampledLossBase):
         log_epsilon: float = 1e-6,
         clamp_border: float = 100.0,
         negative_labels_ignore_index: int = -100,
-    ):
+    ) -> None:
         """
         :param log_epsilon: correction to avoid zero in the logarithm during loss calculation.
             Default: ``1e-6``.
@@ -125,12 +125,12 @@ class BCESampled(SampledLossBase):
         self.log_epsilon = log_epsilon
         self.clamp_border = clamp_border
         self.negative_labels_ignore_index = negative_labels_ignore_index
-        self._logits_callback = None
+        self._logits_callback: LogitsCallbackProto | None = None
 
     @property
     def logits_callback(
         self,
-    ) -> Callable[[torch.Tensor, torch.Tensor | None], torch.Tensor]:
+    ) -> LogitsCallbackProto:
         """
         Property for calling a function for the logits computation.\n
 
@@ -148,7 +148,7 @@ class BCESampled(SampledLossBase):
         return self._logits_callback
 
     @logits_callback.setter
-    def logits_callback(self, func: Callable | None) -> None:
+    def logits_callback(self, func: LogitsCallbackProto | None) -> None:
         self._logits_callback = func
 
     def forward(

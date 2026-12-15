@@ -295,7 +295,7 @@ class HiddenStatesCallback(lightning.Callback):
     it is expected that the result of the model's forward function contains the ``hidden_states`` key.
     """
 
-    def __init__(self, hidden_state_index: int):
+    def __init__(self, hidden_state_index: int) -> None:
         """
         :param hidden_state_index: It is expected that the result of the model's forward function
             contains the ``hidden_states`` key. The ``hidden_states`` key contains a Tuple of PyTorch Tensors.
@@ -322,7 +322,7 @@ class HiddenStatesCallback(lightning.Callback):
     ) -> None:
         self._embeddings_per_batch.append(outputs["hidden_states"][self._hidden_state_index].detach().cpu())
 
-    def get_result(self):
+    def get_result(self) -> torch.Tensor:
         """
         :returns: Hidden states through all batches.
         """

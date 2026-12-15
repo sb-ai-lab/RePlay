@@ -1,4 +1,4 @@
-from typing import Protocol
+from typing import Any, Protocol, TypedDict
 
 import numpy as np
 import pandas as pd
@@ -8,6 +8,11 @@ from replay.data import FeatureSource
 from replay.data.nn import TensorSchema
 
 
+class _FeatureMetadata(TypedDict, total=False):
+    shape: int
+    padding: float
+
+
 class FeaturesReaderProtocol(Protocol):
     def __getitem__(self, key: str) -> torch.Tensor: ...
 
@@ -15,12 +20,18 @@ class FeaturesReaderProtocol(Protocol):
     def feature_names(self) -> list[str]: ...
 
 
-class FeaturesReader:
+class FeaturesReader(FeaturesReaderProtocol):
     """
     Prepares a dict of item features values that will be used for training and inference of the Item Tower.
     """
 
-    def __init__(self, schema: TensorSchema, metadata: dict, path: str, **kwargs):
+    def __init__(
+        self,
+        schema: TensorSchema,
+        metadata: dict[str, _FeatureMetadata],
+        path: str,
+        **kwargs: Any,
+    ) -> None:
         """
         :param schema: the same tensor schema used in the TwoTower model.
         :param metadata: A dictionary of feature names that
@@ -66,7 +77,7 @@ class FeaturesReader:
 
         features = pd.read_parquet(path=path, columns=list({*metadata_names, schema.item_id_feature_name}), **kwargs)
 
-        def add_padding(row: np.array, max_len: int, padding_value: int):
+        def add_padding(row: np.ndarray, max_len: int, padding_value: float) -> np.ndarray:
             return np.concatenate(([padding_value] * (max_len - len(row)), row))
 
         for k, v in metadata.items():
@@ -88,10 +99,7 @@ class FeaturesReader:
         for k in metadata_names:
             dtype = np.float32 if schema[k].is_num else np.int64
             if schema[k].is_list:
-                feature = np.asarray(
-                    features[k].to_list(),
-                    dtype=dtype,
-                )
+                feature = np.asarray(features[k].to_list(), dtype=dtype)  # type: ignore[attr-defined]
             else:
                 feature = features[k].to_numpy(dtype=dtype)
 
@@ -106,4 +114,4 @@ class FeaturesReader:
 
     @property
     def feature_names(self) -> list[str]:
-        return self._features.keys()
+        return list(self._features.keys())

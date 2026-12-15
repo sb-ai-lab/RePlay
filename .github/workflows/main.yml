@@ -29,6 +29,8 @@ jobs:
         run: |
           poetry run ruff check .
           poetry run ruff format . --check --diff
+      - name: mypy
+        run: poetry run mypy
       - name: poetry-check
         run: |
           ./poetry_wrapper.sh check

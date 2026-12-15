@@ -1,3 +1,40 @@
+Bert4Rec
+========
+
+Bert4Rec
+________
+.. autoclass:: replay.nn.sequential.bert4rec.Bert4Rec
+   :members: __init__, forward, from_params
+
+Bert4Rec Building Blocks
+________________________
+
+Bert4RecBody
+````````````
+.. autoclass:: replay.nn.sequential.bert4rec.Bert4RecBody
+   :members: __init__, forward
+
+Bert4RecPositionAwareAggregator
+````````````````````````````````
+.. autoclass:: replay.nn.sequential.bert4rec.Bert4RecPositionAwareAggregator
+   :members: __init__, forward
+
+Bert4RecTransformerBlock
+`````````````````````````
+.. autoclass:: replay.nn.sequential.bert4rec.transformer.Bert4RecTransformerBlock
+   :members: __init__, forward
+
+Bert4RecTransformerLayer
+`````````````````````````
+.. autoclass:: replay.nn.sequential.bert4rec.Bert4RecTransformerLayer
+   :members: __init__, forward
+
+
+Bert4Rec Transforms
+___________________
+.. autofunction:: replay.nn.transform.template.make_default_bert4rec_transforms
+
+
 SasRec
 ======
 
@@ -236,6 +273,11 @@ PointWiseFeedForward
 .. autoclass:: replay.nn.ffn.PointWiseFeedForward
    :members: __init__, forward
 
+PositionwiseFeedForward
+```````````````````````
+.. autoclass:: replay.nn.ffn.PositionwiseFeedForward
+   :members: __init__, forward
+
 SwiGLU
 `````````````
 .. autoclass:: replay.nn.ffn.SwiGLU
@@ -346,6 +388,11 @@ __________________
 .. autoclass:: replay.nn.transform.TokenMaskTransform
     :members: __init__
 
+TensorOpTransform
+_________________
+.. autoclass:: replay.nn.transform.TensorOpTransform
+    :members: __init__
+
 TrimTransform
 __________________
 .. autoclass:: replay.nn.transform.TrimTransform
@@ -391,6 +438,11 @@ ____________________________________
 
 A standard set of transforms for models
 _______________________________________
+
+Bert4Rec Transforms
+```````````````````
+.. autofunction:: replay.nn.transform.template.make_default_bert4rec_transforms
+    :noindex:
 
 SasRec Transforms
 ````````````````````

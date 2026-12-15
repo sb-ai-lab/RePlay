@@ -1,11 +1,27 @@
 import contextlib
-from typing import Literal
+from typing import Literal, Protocol
 
 import torch
 
 from replay.data.nn.schema import TensorMap
 
 from .utils import create_activation
+
+
+class ItemEncoderProto(Protocol):
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def forward(
+        self,
+        feature_tensors: TensorMap,
+        input_embeddings: torch.Tensor,
+    ) -> torch.Tensor: ...
+
+    def reset_parameters(self) -> None: ...
 
 
 class PointWiseFeedForward(torch.nn.Module):
@@ -63,6 +79,46 @@ class PointWiseFeedForward(torch.nn.Module):
         return x
 
 
+class PositionwiseFeedForward(torch.nn.Module):
+    """
+    Implements FFN equation for BERT4Rec.
+    """
+
+    def __init__(
+        self,
+        embedding_dim: int,
+        ffn_embedding_dim: int,
+        dropout: float,
+        activation: Literal["relu", "gelu"] = "gelu",
+    ) -> None:
+        """
+        :param embedding_dim: Dimension of the input features.
+        :param ffn_embedding_dim: Feed forward dimension, usually 4*d_model.
+        :param dropout: probability of an element to be zeroed.
+        :param activation: the name of the activation function.
+            Default: ``"gelu"``.
+        """
+
+        super().__init__()
+        self.w1 = torch.nn.Linear(embedding_dim, ffn_embedding_dim)
+        self.w2 = torch.nn.Linear(ffn_embedding_dim, embedding_dim)
+        self.dropout = torch.nn.Dropout(dropout)
+        self.activation = create_activation(activation)
+
+    def reset_parameters(self) -> None:
+        for _, param in self.named_parameters():
+            with contextlib.suppress(ValueError):
+                torch.nn.init.xavier_normal_(param.data)
+
+    def forward(self, input_embeddings: torch.Tensor) -> torch.Tensor:
+        """
+        :param input_embeddings: Input tensor.
+
+        :returns: Output tensors.
+        """
+        return self.w2(self.dropout(self.activation(self.w1(input_embeddings))))
+
+
 class SwiGLU(torch.nn.Module):
     """
     SwiGLU Activation Function.
@@ -105,7 +161,7 @@ class SwiGLU(torch.nn.Module):
         return self.W2(activation * linear)  # Element-wise multiplication and projection
 
 
-class SwiGLUEncoder(torch.nn.Module):
+class SwiGLUEncoder(torch.nn.Module, ItemEncoderProto):
     """
     The MLP block consists of a SwiGLU feed-forward network followed by a RMSNorm layer with a skip connection.
     """

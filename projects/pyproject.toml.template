@@ -18,6 +18,9 @@ docs = [
     "docutils (>=0.20.0)",
 ]
 style = [
+{% if project == "default" %}
+    "mypy (>=1.14,<2)",
+{% endif %}
     "ruff (>=0.11.0,<1)",
     "toml-sort (>=0.23, <0.24)",
 ]
@@ -119,6 +122,16 @@ omit = [
     "replay/experimental/*",
 ]
 
+[tool.mypy]
+check_untyped_defs = true
+disallow_untyped_defs = true
+files = ["replay/nn"]
+follow_imports = "skip"
+ignore_missing_imports = true
+python_version = "3.10"
+show_error_codes = true
+warn_unused_configs = true
+
 [tool.poetry]
 packages = [{include = "replay"}]
 exclude = [
@@ -143,7 +156,7 @@ optional = true
 
 [tool.poetry-dynamic-versioning]
 enable = true
-format-jinja = """0.23.0{{ env['PACKAGE_SUFFIX'] }}"""
+format-jinja = """0.24.0{{ env['PACKAGE_SUFFIX'] }}"""
 vcs = "git"
 
 [tool.pytest]

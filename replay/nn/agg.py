@@ -9,6 +9,11 @@ from replay.data.nn.schema import TensorMap
 class AggregatorProto(Protocol):
     """Class-protocol for working with embedding aggregation functions"""
 
+    def __call__(
+        self,
+        feature_tensors: TensorMap,
+    ) -> torch.Tensor: ...
+
     def forward(
         self,
         feature_tensors: TensorMap,
@@ -20,7 +25,7 @@ class AggregatorProto(Protocol):
     def reset_parameters(self) -> None: ...
 
 
-class SumAggregator(torch.nn.Module):
+class SumAggregator(torch.nn.Module, AggregatorProto):
     """
     The class summarizes the incoming embeddings.
     Note that for successful aggregation, the dimensions of all embeddings must match.
@@ -53,7 +58,7 @@ class SumAggregator(torch.nn.Module):
         return out
 
 
-class ConcatAggregator(torch.nn.Module):
+class ConcatAggregator(torch.nn.Module, AggregatorProto):
     """
     The class concatenates incoming embeddings by the last dimension.
 

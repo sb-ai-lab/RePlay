@@ -1,53 +1,20 @@
 from collections.abc import Sequence
-from typing import Protocol
+from typing import Any, Literal, Protocol
 
 import torch
 
 from replay.data.nn import TensorMap, TensorSchema
 from replay.nn.agg import AggregatorProto
-from replay.nn.head import EmbeddingTyingHead
+from replay.nn.embedding import SequenceEmbedderProto
+from replay.nn.ffn import ItemEncoderProto
 from replay.nn.loss import LossProto
 from replay.nn.mask import AttentionMaskProto
 from replay.nn.normalization import NormalizerProto
 from replay.nn.output import InferenceOutput, TrainOutput
-from replay.nn.utils import warning_is_not_none
+from replay.nn.sequential.base import BaseSequentialModel
+from replay.nn.sequential.sasrec.transformer import EncoderProto
 
 from .reader import FeaturesReaderProtocol
-
-
-class EmbedderProto(Protocol):
-    @property
-    def feature_names(self) -> Sequence[str]: ...
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        feature_names: Sequence[str] | None = None,
-    ) -> TensorMap: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class QueryEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-        padding_mask: torch.BoolTensor,
-        attention_mask: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
-
-
-class ItemEncoderProto(Protocol):
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        input_embeddings: torch.Tensor,
-    ) -> torch.Tensor: ...
-
-    def reset_parameters(self) -> None: ...
 
 
 class QueryTower(torch.nn.Module):
@@ -58,10 +25,10 @@ class QueryTower(torch.nn.Module):
     def __init__(
         self,
         feature_names: Sequence[str],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         attn_mask_builder: AttentionMaskProto,
-        encoder: QueryEncoderProto,
+        encoder: EncoderProto,
         output_normalization: NormalizerProto,
     ):
         """
@@ -137,7 +104,7 @@ class ItemTower(torch.nn.Module):
         self,
         schema: TensorSchema,
         item_features_reader: FeaturesReaderProtocol,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
         cache_batch_size: int | None = None,
@@ -188,7 +155,7 @@ class ItemTower(torch.nn.Module):
         missing_keys: list[str],
         unexpected_keys: list[str],
         error_msgs: list[str],
-    ):
+    ) -> None:
         cache_key = f"{prefix}cache"
         cache = state_dict.pop(cache_key, None)
         super()._load_from_state_dict(
@@ -203,7 +170,7 @@ class ItemTower(torch.nn.Module):
     def from_item_features(
         cls,
         item_features: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
     ) -> "ItemTower":
@@ -243,10 +210,10 @@ class ItemTower(torch.nn.Module):
     def from_checkpoint(
         cls,
         state_dict: dict[str, torch.Tensor],
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         embedding_aggregator: AggregatorProto,
         encoder: ItemEncoderProto,
-        **kwargs,
+        **kwargs: Any,
     ) -> "ItemTower":
         """
         Restore :class:`ItemTower` from checkpoint state dictionary.
@@ -333,7 +300,7 @@ class ItemTower(torch.nn.Module):
     def forward(
         self,
         candidates_to_score: torch.LongTensor | None = None,
-    ):
+    ) -> torch.Tensor:
         """
         :param candidates_to_score: IDs of items used for obtaining item embeddings from the item tower.
             If it is set to ``None``, all item embeddings from the item tower will be returned.
@@ -378,12 +345,12 @@ class TwoTowerBody(torch.nn.Module):
     def __init__(
         self,
         schema: TensorSchema,
-        embedder: EmbedderProto,
+        embedder: SequenceEmbedderProto,
         attn_mask_builder: AttentionMaskProto,
         query_tower_feature_names: Sequence[str],
         query_embedding_aggregator: AggregatorProto,
         item_embedding_aggregator: AggregatorProto,
-        query_encoder: QueryEncoderProto,
+        query_encoder: EncoderProto,
         query_tower_output_normalization: NormalizerProto,
         item_encoder: ItemEncoderProto,
         item_features_reader: FeaturesReaderProtocol,
@@ -453,6 +420,12 @@ class TwoTowerBody(torch.nn.Module):
 
 
 class ContextMergerProto(Protocol):
+    def __call__(
+        self,
+        model_hidden_state: torch.Tensor,
+        feature_tensors: TensorMap,
+    ) -> torch.Tensor: ...
+
     def forward(
         self,
         model_hidden_state: torch.Tensor,
@@ -462,7 +435,7 @@ class ContextMergerProto(Protocol):
     def reset_parameters(self) -> None: ...
 
 
-class TwoTower(torch.nn.Module):
+class TwoTower(BaseSequentialModel):
     """
     Generic implementation TwoTower architecture with two independent “towers” (encoders)
     which encode separate inputs. In recommender systems they are typically a query tower and item tower.
@@ -557,13 +530,8 @@ class TwoTower(torch.nn.Module):
             with input feature tensors.
             Default: ``None``.
         """
-        super().__init__()
-        self.body = body
-        self.head = EmbeddingTyingHead()
-        self.loss = loss
+        super().__init__(body=body, loss=loss)
         self.context_merger = context_merger
-        self.loss.logits_callback = self.get_logits
-
         self.reset_parameters()
 
     @classmethod
@@ -577,7 +545,7 @@ class TwoTower(torch.nn.Module):
         max_sequence_length: int = 50,
         dropout: float = 0.3,
         excluded_features: list[str] | None = None,
-        categorical_list_feature_aggregation_method: str = "sum",
+        categorical_list_feature_aggregation_method: Literal["sum", "mean", "max"] = "sum",
         hidden_dim: int | None = None,
         item_cache_batch_size: int | None = None,
     ) -> "TwoTower":
@@ -627,8 +595,7 @@ class TwoTower(torch.nn.Module):
             *(excluded_features or []),
         ]
         excluded_features = list(set(excluded_features))
-
-        feature_names = set(schema.names) - set(excluded_features)
+        feature_names = list(set(schema.names) - set(excluded_features))
 
         common_aggregator = SumAggregator(embedding_dim=embedding_dim)
         return cls(
@@ -698,7 +665,7 @@ class TwoTower(torch.nn.Module):
         negative_labels: torch.LongTensor,
         target_padding_mask: torch.BoolTensor,
     ) -> TrainOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -707,7 +674,7 @@ class TwoTower(torch.nn.Module):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )
@@ -734,7 +701,7 @@ class TwoTower(torch.nn.Module):
         padding_mask: torch.BoolTensor,
         candidates_to_score: torch.LongTensor | None = None,
     ) -> InferenceOutput:
-        hidden_states = ()
+        hidden_states: tuple[torch.Tensor, ...] = ()
         query_hidden_states: torch.Tensor = self.body.query_tower(
             feature_tensors,
             padding_mask,
@@ -744,7 +711,7 @@ class TwoTower(torch.nn.Module):
         hidden_states += (query_hidden_states,)
 
         if self.context_merger is not None:
-            query_hidden_states: torch.Tensor = self.context_merger(
+            query_hidden_states = self.context_merger(
                 model_hidden_state=query_hidden_states,
                 feature_tensors=feature_tensors,
             )
@@ -757,73 +724,4 @@ class TwoTower(torch.nn.Module):
         return InferenceOutput(
             logits=logits,
             hidden_states=hidden_states,
-        )
-
-    def forward(
-        self,
-        feature_tensors: TensorMap,
-        padding_mask: torch.BoolTensor,
-        candidates_to_score: torch.LongTensor | None = None,
-        positive_labels: torch.LongTensor | None = None,
-        negative_labels: torch.LongTensor | None = None,
-        target_padding_mask: torch.BoolTensor | None = None,
-    ) -> TrainOutput | InferenceOutput:
-        """
-        :param feature_tensors: a dictionary of tensors to generate embeddings.
-        :param padding_mask: A mask of shape ``(batch_size, sequence_length)``
-            indicating which elements within ``key`` to ignore for the purpose of attention (i.e. treat as "padding").
-            The ``False`` value indicates that the corresponding ``key`` value will be ignored.
-        :param candidates_to_score: a tensor containing item IDs
-            for which you need to get logits at the inference stage.\n
-            **Note:** you must take into account the padding value when creating the tensor.\n
-            The tensor participates in calculations only at the inference stage.
-            You don't have to submit an argument at training stage,
-            but if it is submitted, then no effect will be provided.\n
-            Default: ``None``.
-        :param positive_labels: a tensor containing positive labels for calculating the loss.\n
-            You don't have to submit an argument at inference stage,
-            but if it is submitted, then no effect will be provided.\n
-            Default: ``None``.
-        :param negative_labels: a tensor containing negative labels for calculating the loss.\n
-            **Note:** Before running make sure that your loss supports calculations with negative labels.\n
-            You don't have to submit an argument at inference stage,
-            but if it is submitted, then no effect will be provided.\n
-            Default: ``None``.
-        :param target_padding_mask: A mask of shape ``(batch_size, sequence_length, num_positives)``
-            indicating elements from ``positive_labels`` to ignore during loss calculation.
-            The ``False`` value indicates that the corresponding value will be ignored.\n
-            You don't have to submit an argument at inference stage,
-            but if it is submitted, then no effect will be provided.\n
-            Default: ``None``.
-        :returns: During training, the model will return an object
-            of the ``TrainOutput`` container class.
-            At the inference stage, the ``InferenceOutput`` class will be returned.
-        """
-        if self.training:
-            all(
-                map(
-                    warning_is_not_none("Variable `{}` is not None. This will have no effect at the training stage."),
-                    [(candidates_to_score, "candidates_to_score")],
-                )
-            )
-            return self.forward_train(
-                feature_tensors=feature_tensors,
-                padding_mask=padding_mask,
-                positive_labels=positive_labels,
-                negative_labels=negative_labels,
-                target_padding_mask=target_padding_mask,
-            )
-
-        all(
-            map(
-                warning_is_not_none("Variable `{}` is not None. This will have no effect at the inference stage."),
-                [
-                    (positive_labels, "positive_labels"),
-                    (negative_labels, "negative_labels"),
-                    (target_padding_mask, "target_padding_mask"),
-                ],
-            )
-        )
-        return self.forward_inference(
-            feature_tensors=feature_tensors, padding_mask=padding_mask, candidates_to_score=candidates_to_score
         )

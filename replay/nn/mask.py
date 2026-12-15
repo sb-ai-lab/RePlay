@@ -7,10 +7,12 @@ from replay.data.nn.schema import TensorMap
 
 
 class AttentionMaskProto(Protocol):
+    def __call__(self, feature_tensor: TensorMap, padding_mask: torch.BoolTensor) -> torch.Tensor: ...
+
     def forward(self, feature_tensor: TensorMap, padding_mask: torch.BoolTensor) -> torch.Tensor: ...
 
 
-class AttentionMaskBase(torch.nn.Module):
+class AttentionMaskBase(torch.nn.Module, AttentionMaskProto):
     def __init__(self, num_heads: int) -> None:
         super().__init__()
         self.num_heads = num_heads
