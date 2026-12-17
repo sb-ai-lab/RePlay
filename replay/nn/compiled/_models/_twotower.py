@@ -1,23 +1,25 @@
-"""TwoTower compilation branch: online query-tower graph + offline item matrix.
+"""TwoTower compilation branches: the query-tower graph and the full-model graph.
 
-The two-artifact topology: the online graph encodes users into query
-embeddings, while the item side is exported separately as a full-catalog
-embedding matrix (:func:`export_item_embeddings`); scoring
-(``query_embeddings @ matrix.T``) and candidate handling stay in the
-serving layer.
+A ``TwoTower`` model serves in one of two layouts:
+
+- :class:`TwoTowerQueryAdapter` (default) — the two-artifact topology: the
+  online graph encodes users into query embeddings, the item side is exported
+  separately as a full-catalog embedding matrix (:func:`export_item_embeddings`),
+  and scoring (``query_embeddings @ matrix.T``) with candidate handling stays
+  in the serving layer.
+- :class:`TwoTowerAdapter` (``compile(..., compile_item_tower=True)``) — one
+  graph with both towers: the catalog's item embeddings are constants of the
+  graph and the head's dot product runs inside it, so the graph outputs logits.
 """
 
 import numpy as np
 import torch
 
 from replay.nn.compiled._items import ItemEmbeddings
-from replay.nn.compiled._manifest import (
-    CANDIDATES_FULL_VOCAB,
-    FeatureRecord,
-)
+from replay.nn.compiled._manifest import CANDIDATES_EXPLICIT, CANDIDATES_FULL_VOCAB, FeatureRecord
 from replay.nn.sequential.twotower.model import TwoTower
 
-from ._base import GraphInput, feature_axes
+from ._base import ForwardInferenceGraph, graph_inputs_for
 
 
 class _TwoTowerQueryGraph(torch.nn.Module):
@@ -59,6 +61,7 @@ class TwoTowerQueryAdapter:
     output_name = "query_embeddings"
     model_cls = TwoTower
     uses_item_features_reader = True
+    compiles_item_tower = False
 
     def build(self, model, schema, candidates_policy):
         if candidates_policy != CANDIDATES_FULL_VOCAB:
@@ -66,21 +69,56 @@ class TwoTowerQueryAdapter:
             raise ValueError(msg)
 
         records = [FeatureRecord.from_tensor_info(info) for _, info in schema.items()]
+        wrapper = _TwoTowerQueryGraph(model=model, feature_names=[record.name for record in records])
+        return wrapper, graph_inputs_for(records), records
+
+
+class TwoTowerAdapter:
+    """Compiles the full ``TwoTower``: both towers and the head's dot product in one graph.
+
+    The graph is the model's ``forward_inference``: the catalog's item
+    embeddings are constants of the graph, and the output is logits.
+    Candidates policies:
+
+    - ``full_vocab`` — logits over the whole catalog, ``[batch, num_items]``.
+    - ``explicit`` — an int64 ``candidates`` tensor is an extra graph input
+      and the logits cover exactly the passed ids, in the order they are
+      given; the candidates axis is dynamic, so one graph serves candidate
+      sets of any size.
+
+    The catalog and the item-tower weights are fixed at compile time: a
+    change to either needs a new compile. The two-artifact layout
+    (:class:`TwoTowerQueryAdapter`) keeps the item side outside the graph.
+    """
+
+    model_type = "twotower"
+    output_name = "logits"
+    model_cls = TwoTower
+    uses_item_features_reader = True
+    compiles_item_tower = True
+
+    def build(self, model, schema, candidates_policy):
+        records = [FeatureRecord.from_tensor_info(info) for _, info in schema.items()]
+        # in eval mode the item tower answers from its catalog cache, which must exist before tracing
+        model.eval()
+        _encode_catalog(model)
+        explicit = candidates_policy == CANDIDATES_EXPLICIT
         feature_names = [record.name for record in records]
-        graph_inputs = [
-            GraphInput(
-                name=name,
-                kind="feature",
-                dtype=torch.int64 if record.is_categorical else torch.float32,
-                axes=feature_axes(record),
-            )
-            for name, record in zip(feature_names, records, strict=True)
-        ]
-        graph_inputs.append(
-            GraphInput(name="padding_mask", kind="padding_mask", dtype=torch.bool, axes=["batch", "seq_len"]),
-        )
-        wrapper = _TwoTowerQueryGraph(model=model, feature_names=feature_names)
-        return wrapper, graph_inputs, records
+        wrapper = ForwardInferenceGraph(model=model, feature_names=feature_names, candidates_as_input=explicit)
+        return wrapper, graph_inputs_for(records, with_candidates=explicit), records
+
+
+def _encode_catalog(model: TwoTower) -> torch.Tensor:
+    """Item embeddings of the whole catalog, encoded from the current weights.
+
+    In eval mode the item tower answers from its catalog cache, and a cache
+    may predate the current weights: it is dropped before encoding, so the
+    result always reflects the weights as they are now.
+    """
+    item_tower = model.body.item_tower
+    item_tower.cache = None
+    with torch.no_grad():
+        return item_tower(None)
 
 
 def export_item_embeddings(model: torch.nn.Module) -> ItemEmbeddings:
@@ -97,8 +135,7 @@ def export_item_embeddings(model: torch.nn.Module) -> ItemEmbeddings:
         msg = f"Item embeddings are exported from TwoTower models, got: {type(model).__name__}"
         raise TypeError(msg)
     model.eval()
-    with torch.no_grad():
-        matrix = model.body.item_tower(None)
+    matrix = _encode_catalog(model)
     return ItemEmbeddings(
         matrix=matrix.detach().numpy().astype(np.float32, copy=False),
         feature_names=list(model.body.item_tower.feature_names),

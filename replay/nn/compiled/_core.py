@@ -38,6 +38,7 @@ if TYPE_CHECKING:
 MODE_DYNAMIC_BATCH = "dynamic_batch_size"
 MODE_BATCH = "batch"
 _MODES = (MODE_DYNAMIC_BATCH, MODE_BATCH)
+_CANDIDATES_POLICIES = (CANDIDATES_FULL_VOCAB, CANDIDATES_EXPLICIT)
 
 DEFAULT_OPSET_VERSION = 20
 ONNX_FILENAME = "model.onnx"
@@ -181,7 +182,8 @@ class CompiledModel:
         :param inputs: arrays keyed by graph input name (see :attr:`input_names`);
             ``padding_mask`` and, under the explicit candidates policy,
             ``candidates`` are inputs like any other.
-        :return: model logits as a NumPy array.
+        :return: the graph output as a NumPy array: logits, or query embeddings
+            for the ``twotower_query`` graph.
         """
         arrays = {name: _to_numpy(value) for name, value in inputs.items()}
         missing = [name for name in self._manifest.input_names if name not in arrays]
@@ -238,6 +240,7 @@ def compile(
     num_threads: int | None = None,
     config_path: str | Path | None = None,
     item_features_reader=None,
+    compile_item_tower: bool = False,
 ) -> CompiledModel:
     """Export a ``replay.nn`` model's ``forward_inference`` to ONNX and compile it with OpenVINO.
 
@@ -254,11 +257,15 @@ def compile(
         or ``batch`` (batch is fixed at ``batch_size``, sequence length stays dynamic).
     :param candidates_policy: ``full_vocab`` or ``explicit`` (candidates become a graph input).
         Under ``full_vocab`` the graph scores the whole vocabulary (SasRec logits
-        over all items; TwoTower query embeddings for the full-catalog matrix).
+        over all items; TwoTower query embeddings for the full-catalog matrix,
+        or logits over the whole catalog when the item tower is compiled in).
         Under ``explicit`` an int64 ``candidates`` tensor is an extra graph input
-        and the graph scores exactly those ids (SasRec only — the TwoTower query
-        graph emits embeddings and candidate selection is a row gather over the
-        item matrix in the serving layer, so it needs no graph input).
+        and the graph scores exactly those ids, in the order they are given;
+        the candidates axis is dynamic, so candidate sets may differ in size.
+        SasRec supports it always, TwoTower only together with
+        ``compile_item_tower=True``: the query-tower graph emits embeddings,
+        and candidate selection is a row gather over the item matrix in the
+        serving layer, so it needs no graph input.
     :param num_candidates: candidate count to trace with; required for
         (and only valid with) the ``explicit`` policy.
     :param batch_size: batch size used for tracing; the fixed size under the ``batch`` mode.
@@ -270,6 +277,14 @@ def compile(
         ``None`` reads the sibling ``<ckpt>.config.json``.
     :param item_features_reader: catalog reader for ``TwoTower`` checkpoint paths
         (rebuilds the item tower); the module form takes the reader inside the model.
+    :param compile_item_tower: ``TwoTower`` only, ``False`` by default. The default
+        exports the query tower alone and the item catalog is exported separately
+        as an embedding matrix (:func:`replay.nn.compiled.export_item_embeddings`).
+        ``True`` compiles the item tower into the same graph: the catalog's item
+        embeddings become constants of the graph and the head's dot product runs
+        inside it, so the graph outputs logits directly. The catalog and the
+        item-tower weights are fixed at compile time — a change to either needs
+        a new compile.
     :return: a :class:`CompiledModel` ready for :meth:`CompiledModel.predict`.
     """
     from ._checkpoint import restore_from_checkpoint
@@ -280,6 +295,9 @@ def compile(
     _check_conditional_stack()
     if mode not in _MODES:
         msg = f"Unknown mode: {mode!r}; expected one of {', '.join(_MODES)}"
+        raise ValueError(msg)
+    if candidates_policy not in _CANDIDATES_POLICIES:
+        msg = f"Unknown candidates policy: {candidates_policy!r}; expected one of {', '.join(_CANDIDATES_POLICIES)}"
         raise ValueError(msg)
 
     explicit = candidates_policy == CANDIDATES_EXPLICIT
@@ -303,7 +321,7 @@ def compile(
             msg = "schema is required when model is a torch module"
             raise ValueError(msg)
 
-    adapter = resolve_branch(model)
+    adapter = resolve_branch(model, compile_item_tower=compile_item_tower)
     wrapper, graph_inputs, features = adapter.build(model, schema, candidates_policy)
     wrapper.eval()
     swap_embedding_bags(wrapper)

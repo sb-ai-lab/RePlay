@@ -10,7 +10,7 @@ if TORCH_AVAILABLE:
     from replay.data import FeatureHint, FeatureSource, FeatureType
     from replay.data.nn import TensorFeatureInfo, TensorFeatureSource, TensorSchema
     from replay.nn.agg import SumAggregator
-    from replay.nn.compiled import CompiledModel, capture_config, compile, load, save_config
+    from replay.nn.compiled import CompiledModel, capture_config, compile, export_item_embeddings, load, save_config
     from replay.nn.compiled._exporters import DYNAMO
     from replay.nn.embedding import SequenceEmbedding
     from replay.nn.ffn import SwiGLUEncoder
@@ -105,7 +105,28 @@ class _StubFeaturesReader:
     feature_names: ClassVar[list[str]] = []
 
 
-def build_twotower(schema):
+class _CatalogFeaturesReader:
+    """Item-tower buffers of a full catalog, one row per item."""
+
+    def __init__(self, features):
+        self._features = features
+        self.feature_names = list(features)
+
+    def __getitem__(self, name):
+        return self._features[name]
+
+
+def build_catalog(schema):
+    generator = torch.Generator().manual_seed(2026)
+    buffers = {"item_id": torch.arange(CARDINALITY)}
+    if "price" in schema.names:
+        buffers["price"] = torch.randn(CARDINALITY, generator=generator)
+    if "cat_list" in schema.names:
+        buffers["cat_list"] = torch.randint(0, LIST_CARDINALITY + 1, (CARDINALITY, LIST_LENGTH), generator=generator)
+    return buffers
+
+
+def build_twotower(schema, item_features_reader=None):
     torch.manual_seed(2026)
     body = TwoTowerBody(
         schema=schema,
@@ -126,9 +147,14 @@ def build_twotower(schema):
         ),
         query_tower_output_normalization=torch.nn.LayerNorm(EMB_DIM),
         item_encoder=SwiGLUEncoder(embedding_dim=EMB_DIM, hidden_dim=2 * EMB_DIM),
-        item_features_reader=_StubFeaturesReader(),
+        item_features_reader=item_features_reader or _StubFeaturesReader(),
     )
     return TwoTower(body=body, loss=CE(ignore_index=schema.item_id_features.item().padding_value))
+
+
+def build_full_twotower(schema):
+    """A ``TwoTower`` whose item tower holds the whole catalog, as a servable model does."""
+    return build_twotower(schema, item_features_reader=_CatalogFeaturesReader(build_catalog(schema)))
 
 
 def make_inputs(batch=BATCH, seq_len=SEQ_LEN, num_candidates=None, with_list=False):
@@ -250,6 +276,11 @@ def test_explicit_candidates(sasrec, tensor_schema):
     permuted["candidates"] = np.array([3, 1, 4, 5, 0, 2], dtype=np.int64)
     assert_parity(compiled, sasrec, permuted)
 
+    # the candidates axis is dynamic: one graph scores any candidate count
+    fewer = dict(inputs)
+    fewer["candidates"] = np.array([4, 1, 0], dtype=np.int64)
+    assert_parity(compiled, sasrec, fewer)
+
 
 def test_rmsnorm_parity(sasrec_rmsnorm, tensor_schema, inputs):
     compiled = compile(sasrec_rmsnorm, tensor_schema, max_seq_len=SEQ_LEN)
@@ -317,6 +348,75 @@ def test_unknown_candidates_policy(sasrec, tensor_schema):
 def test_twotower_rejects_explicit_candidates(twotower, tensor_schema):
     with pytest.raises(ValueError, match="query-tower graph scores the external item matrix"):
         compile(twotower, tensor_schema, candidates_policy="explicit", num_candidates=4)
+
+
+def test_compile_item_tower_rejects_sasrec(sasrec, tensor_schema):
+    with pytest.raises(ValueError, match="compile_item_tower is only supported for TwoTower"):
+        compile(sasrec, tensor_schema, compile_item_tower=True, max_seq_len=SEQ_LEN)
+
+
+def test_twotower_full_model_graph(tensor_schema, inputs):
+    model = build_full_twotower(tensor_schema)
+    compiled = compile(model, tensor_schema, max_seq_len=SEQ_LEN, compile_item_tower=True)
+    assert compiled.manifest.model_type == "twotower"
+    assert compiled.manifest.output_names == ["logits"]
+    assert compiled.input_names == ["item_id", "price", "padding_mask"]
+    assert_parity(compiled, model, inputs)
+    assert_parity(compiled, model, {name: array[:2] for name, array in inputs.items()})
+
+
+def test_twotower_full_model_explicit_candidates(tensor_schema, inputs):
+    model = build_full_twotower(tensor_schema)
+    compiled = compile(
+        model,
+        tensor_schema,
+        max_seq_len=SEQ_LEN,
+        compile_item_tower=True,
+        candidates_policy="explicit",
+        num_candidates=6,
+    )
+    assert compiled.manifest.candidates_policy == "explicit"
+    assert compiled.input_names == ["item_id", "price", "padding_mask", "candidates"]
+    assert compiled.manifest.input_shapes["candidates"] == ["candidates"]
+    assert_parity(compiled, model, dict(inputs, candidates=np.array([3, 1, 4, 5, 0, 2], dtype=np.int64)))
+    # the candidates axis is dynamic: one graph scores any candidate count
+    assert_parity(compiled, model, dict(inputs, candidates=np.array([49, 7], dtype=np.int64)))
+
+
+@pytest.mark.parametrize("candidates_policy", ["full_vocab", "explicit"])
+def test_twotower_full_model_feature_rich_catalog(candidates_policy):
+    schema = make_schema(with_list_feature=True)
+    model = build_full_twotower(schema)
+    inputs = make_inputs(with_list=True)
+    num_candidates = None
+    if candidates_policy == "explicit":
+        num_candidates = 5
+        inputs["candidates"] = np.array([10, 0, 33, 21, 4], dtype=np.int64)
+
+    compiled = compile(
+        model,
+        schema,
+        max_seq_len=SEQ_LEN,
+        list_feature_length=LIST_LENGTH,
+        compile_item_tower=True,
+        candidates_policy=candidates_policy,
+        num_candidates=num_candidates,
+    )
+    assert_parity(compiled, model, inputs)
+
+
+def test_twotower_full_model_drops_stale_catalog_cache(tensor_schema, inputs):
+    model = build_full_twotower(tensor_schema)
+    export_item_embeddings(model)  # leaves the item tower's eval cache populated
+    with torch.no_grad():
+        for parameter in model.body.item_tower.parameters():
+            parameter.add_(1.0)
+    with torch.no_grad():
+        fresh_matrix = model.body.item_tower._encode_item_rows(None).numpy()
+
+    compiled = compile(model, tensor_schema, max_seq_len=SEQ_LEN, compile_item_tower=True)
+    expected = twotower_query_reference(model, inputs) @ fresh_matrix.T
+    np.testing.assert_allclose(compiled.predict(inputs), expected, atol=ATOL, rtol=RTOL)
 
 
 def test_feature_rich_list_feature():

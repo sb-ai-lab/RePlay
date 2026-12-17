@@ -468,6 +468,15 @@ SeenItemsFilter
 Compiled Inference
 ==================
 
+:func:`replay.nn.compiled.compile` exports a model's inference to ONNX and
+compiles it with OpenVINO; :func:`replay.nn.compiled.load` reads the saved
+artifact on machines without torch. ``TwoTower`` has two layouts. By default
+only the query tower becomes a graph, and the item catalog is exported
+separately as an embedding matrix. With ``compile_item_tower=True`` both
+towers and their dot product are compiled into one graph that outputs scores
+for the whole catalog or, under the ``explicit`` candidates policy, for the
+passed candidates only.
+
 compile
 _______
 .. autofunction:: replay.nn.compiled.compile

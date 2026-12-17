@@ -116,6 +116,55 @@ def test_export_item_embeddings_rejects_other_models():
         export_item_embeddings(torch.nn.Identity())
 
 
+def test_export_item_embeddings_drops_stale_cache():
+    model = build_model()
+    export_item_embeddings(model)  # leaves the item tower's eval cache populated
+    with torch.no_grad():
+        for parameter in model.body.item_tower.parameters():
+            parameter.add_(1.0)
+
+    embeddings = export_item_embeddings(model)
+    with torch.no_grad():
+        expected = model.body.item_tower._encode_item_rows(None).detach().numpy()
+    np.testing.assert_allclose(embeddings.matrix, expected, atol=0, rtol=0)
+
+
+@pytest.mark.parametrize("candidates_policy", ["full_vocab", "explicit"])
+def test_full_model_from_checkpoint(tmp_path, candidates_policy):
+    model, config = capture_config(
+        TwoTower,
+        make_schema(),
+        item_features_reader=make_reader(),
+        embedding_dim=EMB_DIM,
+        num_heads=2,
+        num_blocks=1,
+        max_sequence_length=SEQ_LEN,
+        dropout=0.0,
+    )
+    model.eval()
+    ckpt = tmp_path / "twotower.ckpt"
+    torch.save(model.state_dict(), ckpt)
+    save_config(config, ckpt)
+
+    inputs = make_inputs()
+    num_candidates = None
+    if candidates_policy == "explicit":
+        num_candidates = 4
+        inputs["candidates"] = np.array([5, 45, 0, 17], dtype=np.int64)
+
+    compiled = compile(
+        ckpt,
+        item_features_reader=make_reader(),
+        compile_item_tower=True,
+        candidates_policy=candidates_policy,
+        num_candidates=num_candidates,
+        max_seq_len=SEQ_LEN,
+    )
+    assert compiled.manifest.model_type == "twotower"
+    candidates = None if candidates_policy == "full_vocab" else inputs["candidates"]
+    np.testing.assert_allclose(compiled.predict(inputs), torch_logits(model, inputs, candidates), atol=ATOL, rtol=RTOL)
+
+
 def test_two_artifact_parity_full_vocab():
     model = build_model()
     compiled = compile(model, make_schema(), max_seq_len=SEQ_LEN)

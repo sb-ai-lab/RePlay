@@ -231,3 +231,29 @@ class TestTwoTowerArtifactPair:
         np.testing.assert_allclose(
             loaded.predict(inputs) @ load_item_embeddings(artifact).matrix.T, expected, atol=1e-4, rtol=1e-3
         )
+
+    def test_full_model_artifact_is_self_sufficient(self, tmp_path):
+        pytest.importorskip("onnx")
+        pytest.importorskip("openvino")
+
+        model = self._model()
+        schema = self._schema()
+        compiled = compile(model, schema, max_seq_len=self.SEQ_LEN, compile_item_tower=True)
+        with pytest.raises(ValueError, match="item_embeddings pair only with twotower_query artifacts"):
+            compiled.save(tmp_path, item_embeddings=export_item_embeddings(model))
+
+        artifact = tmp_path / "full"
+        compiled.save(artifact)
+        assert sorted(path.name for path in artifact.iterdir()) == ["manifest.json", "model.onnx"]
+        assert json.loads((artifact / "manifest.json").read_text())["model_type"] == "twotower"
+
+        inputs = self._inputs()
+        expected = (
+            model.forward_inference(
+                feature_tensors={"item_id": torch.from_numpy(inputs["item_id"])},
+                padding_mask=torch.from_numpy(inputs["padding_mask"]),
+            )["logits"]
+            .detach()
+            .numpy()
+        )
+        np.testing.assert_allclose(load(artifact).predict(inputs), expected, atol=1e-4, rtol=1e-3)
