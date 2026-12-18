@@ -29,6 +29,8 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: ci_setup
         uses: ./.github/actions/ci-setup
@@ -64,6 +66,8 @@ jobs:
     steps:
       - name: checkout
         uses: actions/checkout@v6
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
 
       - name: ci_setup
         uses: ./.github/actions/ci-setup
