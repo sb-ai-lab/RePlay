@@ -643,3 +643,38 @@ def test_per_user_descriptor(predict_data, request):
         distribution = calc_dist.cpu(predict_data)
 
     assert predict_data is distribution
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("metric", [MAP, NDCG])
+def test_metric_value_by_user_duplicate_ground_truth(metric):
+    assert metric._get_metric_value_by_user([1, 2, 5], [1, 1], [1, 3]) == approx(
+        metric._get_metric_value_by_user([1, 2, 5], [1], [1, 3]), abs=ABS
+    )
+    assert metric._get_metric_value_by_user([1, 2, 5], [1, 2, 2], [1, 3, 2]) == approx(
+        metric._get_metric_value_by_user([1, 2, 5], [1, 2], [1, 3, 2]), abs=ABS
+    )
+
+
+@pytest.mark.core
+@pytest.mark.parametrize("metric", [MAP, NDCG])
+def test_metric_duplicate_ground_truth_consistent_with_unique(metric):
+    recs_pd = pd.DataFrame(
+        {QUERY_COLUMN: [1, 1, 2, 2], ITEM_COLUMN: [10, 20, 30, 40], RATING_COLUMN: [0.9, 0.1, 0.8, 0.2]}
+    )
+    gt_unique_pd = pd.DataFrame({QUERY_COLUMN: [1, 2], ITEM_COLUMN: [10, 40]})
+    gt_dup_pd = pd.DataFrame({QUERY_COLUMN: [1, 1, 2, 2, 2], ITEM_COLUMN: [10, 10, 40, 40, 40]})
+
+    recs_pl = pl.from_pandas(recs_pd)
+    gt_unique_pl = pl.from_pandas(gt_unique_pd)
+    gt_dup_pl = pl.from_pandas(gt_dup_pd)
+
+    recs_dict = {1: [(10, 0.9), (20, 0.1)], 2: [(30, 0.8), (40, 0.2)]}
+    gt_unique_dict = {1: [10], 2: [40]}
+    gt_dup_dict = {1: [10, 10], 2: [40, 40, 40]}
+
+    expected = metric([1, 2, 5], **INIT_DICT)(recs_pd, gt_unique_pd)
+    for recs, gt in [(recs_pd, gt_dup_pd), (recs_pl, gt_dup_pl), (recs_pl, gt_unique_pl)]:
+        assert list(metric([1, 2, 5], **INIT_DICT)(recs, gt).values()) == approx(list(expected.values()), abs=ABS)
+    assert list(metric([1, 2, 5])(recs_dict, gt_dup_dict).values()) == approx(list(expected.values()), abs=ABS)
+    assert list(metric([1, 2, 5])(recs_dict, gt_unique_dict).values()) == approx(list(expected.values()), abs=ABS)
