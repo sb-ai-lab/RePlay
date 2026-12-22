@@ -86,7 +86,7 @@ class NDCG(Metric):
         res = []
         for k in ks:
             pred_len = min(k, len(pred))
-            ground_truth_len = min(k, len(ground_truth))
+            ground_truth_len = min(k, len(set_gt))
             denom = [1 / math.log2(i + 2) for i in range(k)]
             dcg = sum(denom[i] for i in range(pred_len) if pred[i] in set_gt)
             idcg = sum(denom[:ground_truth_len])

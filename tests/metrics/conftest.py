@@ -245,3 +245,24 @@ def random_train_test_recs() -> tuple[PandasDataFrame, PandasDataFrame, PandasDa
     ).explode(["item_idx", "relevance"])
 
     return train, test, recs
+
+
+@pytest.fixture
+def convert_dict_to_df():
+    def convert(recs, gt, backend):
+        if backend == "dict":
+            return recs, gt
+        recs_pd = pd.DataFrame(
+            [(query, item, rating) for query, items in recs.items() for item, rating in items],
+            columns=["uid", "iid", "scores"],
+        )
+        gt_pd = pd.DataFrame(
+            [(query, item) for query, items in gt.items() for item in items],
+            columns=["uid", "iid"],
+        )
+        if backend == "polars":
+            return pl.from_pandas(recs_pd), pl.from_pandas(gt_pd)
+
+        return recs_pd, gt_pd
+
+    return convert
