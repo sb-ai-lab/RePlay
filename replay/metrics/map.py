@@ -64,15 +64,14 @@ class MAP(Metric):
     def _get_metric_value_by_user(ks: list[int], ground_truth: list, pred: list) -> list[float]:
         if not ground_truth or not pred:
             return [0.0 for _ in ks]
-        set_gt = set(ground_truth)
         res = []
         for k in ks:
             length = min(k, len(pred))
-            max_good = min(k, len(set_gt))
+            max_good = min(k, len(ground_truth))
             tp_cum: int = 0
             result: float = 0.0
             for i in range(length):
-                if pred[i] in set_gt:
+                if pred[i] in ground_truth:
                     tp_cum += 1
                     result += tp_cum / (i + 1)
             res.append(result / max_good)
