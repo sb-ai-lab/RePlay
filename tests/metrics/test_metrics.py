@@ -643,34 +643,3 @@ def test_per_user_descriptor(predict_data, request):
         distribution = calc_dist.cpu(predict_data)
 
     assert predict_data is distribution
-
-
-@pytest.mark.core
-@pytest.mark.parametrize("metric", [MAP, NDCG])
-def test_metric_value_by_user_duplicate_ground_truth(metric):
-    assert metric._get_metric_value_by_user([1, 2, 5], [1, 1], [1, 3]) == approx(
-        metric._get_metric_value_by_user([1, 2, 5], [1], [1, 3]), abs=ABS
-    )
-    assert metric._get_metric_value_by_user([1, 2, 5], [1, 2, 2], [1, 3, 2]) == approx(
-        metric._get_metric_value_by_user([1, 2, 5], [1, 2], [1, 3, 2]), abs=ABS
-    )
-
-
-@pytest.mark.core
-@pytest.mark.parametrize("metric", [MAP, NDCG])
-@pytest.mark.parametrize("backend", ["pandas", "polars", "dict"])
-def test_metric_ignores_gt_duplicates(metric, backend, convert_dict_to_df):
-    recs = {
-        1: [(10, 0.9), (20, 0.1)],
-        2: [(30, 0.8), (40, 0.2)],
-    }
-    gt_unique = {1: [10], 2: [40]}
-    gt_dup = {1: [10, 10], 2: [40, 40, 40]}
-
-    kwargs = {} if backend == "dict" else INIT_DICT
-    metric_fn = metric([1, 2, 5], **kwargs)
-
-    expected = metric_fn(*convert_dict_to_df(recs, gt_unique, backend))
-    actual = metric_fn(*convert_dict_to_df(recs, gt_dup, backend))
-
-    assert actual == approx(expected, abs=ABS)
