@@ -173,3 +173,28 @@ def test_item_count():
     items_count = 10
     builder.item_count = items_count
     assert builder.item_count == items_count
+
+
+@pytest.mark.torch
+@pytest.mark.parametrize("item_count", [100, 10_000, 100_000])
+def test_coverage_distinguishes_adjacent_item_ids(item_count):
+    builder = TorchMetricsBuilder(["coverage"], top_k=[1, 2], item_count=item_count)
+    predictions = torch.tensor([[item_count - 1, item_count - 2]])
+    ground_truth = torch.tensor([[0]])
+    train = torch.tensor([[item_count - 2, item_count - 3]])
+    builder.add_prediction(predictions=predictions, ground_truth=ground_truth, train=train)
+
+    metrics = builder.get_metrics()
+    assert metrics["coverage@1"] == approx(0.0)
+    assert metrics["coverage@2"] == approx(0.5)
+
+
+@pytest.mark.torch
+def test_coverage_ignores_out_of_range_item_ids():
+    builder = TorchMetricsBuilder(["coverage"], top_k=[2], item_count=5)
+    predictions = torch.tensor([[4, -3], [7, 1]])
+    ground_truth = torch.tensor([[0], [0]])
+    train = torch.tensor([[4, 1, 3], [0, -2, 9]])
+    builder.add_prediction(predictions=predictions, ground_truth=ground_truth, train=train)
+
+    assert builder.get_metrics()["coverage@2"] == approx(2 / 4)

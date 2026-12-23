@@ -118,6 +118,17 @@ class _CoverageHelper:
         for k in self._top_k:
             self._pred_hist[k] = self._pred_hist[k].to(device)
 
+    def _count_items(self, items: torch.LongTensor) -> torch.Tensor:
+        """
+        Count occurrences of every item ID, ignoring the values outside of ``[0, item_count - 1]``.
+
+        Integer counting is used instead of ``torch.histc`` because the latter computes bin indices
+        in floating point arithmetic and may assign neighbouring item IDs to the same bin.
+        """
+        flatten_items = items.flatten()
+        filtered_items = flatten_items[(flatten_items >= 0) & (flatten_items <= self.item_count - 1)]
+        return torch.bincount(filtered_items, minlength=self.item_count)
+
     def add_prediction(self, predictions: torch.LongTensor) -> None:
         """
         Add a batch with predictions.
@@ -126,9 +137,7 @@ class _CoverageHelper:
         """
         self._ensure_hists_on_device(predictions.device)
         for k in self._top_k:
-            self._pred_hist[k] += torch.histc(
-                predictions[:, :k].float(), bins=self.item_count, min=0, max=self.item_count - 1
-            )
+            self._pred_hist[k] += self._count_items(predictions[:, :k])
 
     def add_train(self, train: torch.LongTensor) -> None:
         """
@@ -138,11 +147,7 @@ class _CoverageHelper:
             If users have a train set of different sizes then you need to do the padding using -2.
         """
         self._ensure_hists_on_device(train.device)
-        flatten_train = train.flatten()
-        filtered_train = torch.masked_select(
-            flatten_train, ((flatten_train >= 0) & (flatten_train <= self.item_count - 1))
-        )
-        self._train_hist += torch.histc(filtered_train.float(), bins=self.item_count, min=0, max=self.item_count - 1)
+        self._train_hist += self._count_items(train)
 
     def get_metrics(self) -> Mapping[str, float]:
         """
