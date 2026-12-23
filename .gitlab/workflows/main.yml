@@ -272,7 +272,7 @@ review-agent:
         --output-path "$REVIEW_AGENT_OUTPUT_FILE"
     - |
       python -m scripts.review_agent.cli publish \
-        --api-base "$CI_API_V4_URL" \
+        --api-base "$CI_INTERNAL_API_V4_URL" \
         --project-id "$CI_PROJECT_ID" \
         --merge-request-id "$CI_MERGE_REQUEST_IID" \
         --base-sha "$BASE_SHA" \
@@ -624,7 +624,7 @@ build-production-package:
     - echo $PACKAGE_SUFFIX
     - ./poetry_wrapper.sh --generate
     - poetry version
-    - poetry config repositories.replay ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi
+    - poetry config repositories.replay ${CI_INTERNAL_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi
     - poetry publish --build -r replay -u gitlab-ci-token -p ${CI_JOB_TOKEN}
 
 
@@ -639,5 +639,5 @@ build-experimental-package:
     - echo $PACKAGE_SUFFIX
     - ./poetry_wrapper.sh --experimental --generate
     - poetry version
-    - poetry config repositories.replay ${CI_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi
+    - poetry config repositories.replay ${CI_INTERNAL_API_V4_URL}/projects/${CI_PROJECT_ID}/packages/pypi
     - poetry publish --build -r replay -u gitlab-ci-token -p ${CI_JOB_TOKEN}
