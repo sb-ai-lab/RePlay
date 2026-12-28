@@ -4,6 +4,7 @@ from .length_bucket import LengthBucketedQueryEncoder
 from .sasrec import (
     DiffTransformerBlock,
     DiffTransformerLayer,
+    JaggedSasRecTransformerLayer,
     PositionAwareAggregator,
     SasRec,
     SasRecBody,

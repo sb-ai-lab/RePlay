@@ -87,3 +87,28 @@ class DefaultAttentionMask(AttentionMaskBase):
                 device=input_sequence.device,
             )
         )
+
+# NoAttentionMask -> just returns None. Made it a separate class so the SasRecBody is not changed at all. Otherwise , it would be cleaner to put the logic in SasRecBody class. 
+# This saves a lot of memory. 
+class NoAttentionMask(torch.nn.Module):
+    """
+    Attention mask builder for encoders that apply the causal and padding masks themselves,
+    such as :class:`~replay.nn.sequential.JaggedSasRecTransformerLayer`.
+
+    It returns ``None`` instead of building the dense
+    ``(batch_size * num_heads, sequence_length, sequence_length)`` float mask,
+    which saves that memory and time on every step.
+    Do not use it with encoders that read ``attention_mask``.
+    """
+
+    def forward(
+        self,
+        feature_tensor: TensorMap,  # noqa: ARG002
+        padding_mask: torch.BoolTensor,  # noqa: ARG002
+    ) -> None:
+        """
+        :param feature_tensor: dict of features tensors (not used).
+        :param padding_mask: Padding mask (not used).
+        :returns: ``None``.
+        """
+        return None

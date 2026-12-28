@@ -57,6 +57,13 @@ SasRecTransformerLayer
 .. autoclass:: replay.nn.sequential.SasRecTransformerLayer
    :members: __init__, forward
 
+JaggedSasRecTransformerLayer
+``````````````````````````````
+.. autoclass:: replay.nn.sequential.JaggedSasRecTransformerLayer
+   :members: __init__, forward, from_layer
+
+.. autofunction:: replay.nn.sequential.sasrec.jagged_causal_attention
+
 PositionAwareAggregator
 ``````````````````````````````
 .. autoclass:: replay.nn.sequential.PositionAwareAggregator
@@ -296,6 +303,11 @@ DefaultAttentionMask
 ````````````````````
 .. autoclass:: replay.nn.mask.DefaultAttentionMask
    :members: __init__, __call__
+
+NoAttentionMask
+```````````````
+.. autoclass:: replay.nn.mask.NoAttentionMask
+   :members: forward
 
 
 Transformer Heads

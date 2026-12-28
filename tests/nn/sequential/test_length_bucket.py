@@ -230,3 +230,15 @@ def test_bucketed_sasrec_matches_full_batch_with_flattened_multihead_mask():
     baseline_output[active].square().sum().backward()
     bucketed_output[active].square().sum().backward()
     torch.testing.assert_close(bucketed_embeddings.grad, baseline_embeddings.grad, rtol=1e-5, atol=1e-6)
+
+
+def test_bucketed_encoder_under_autocast():
+    torch.manual_seed(5)
+    features, embeddings, padding_mask, attention_mask = make_batch([2, 6, 3, 5], 7, 8)
+    encoder = SasRecTransformerLayer(embedding_dim=8, num_heads=1, num_blocks=1, dropout=0.0)
+    wrapper = LengthBucketedQueryEncoder(encoder, bucket_size=2)
+    attention_mask = attention_mask.expand(-1, 1, -1, -1).reshape(-1, 7, 7)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        output = wrapper(features, embeddings, padding_mask, attention_mask)
+    assert output.dtype == embeddings.dtype
+    assert output.shape == embeddings.shape
